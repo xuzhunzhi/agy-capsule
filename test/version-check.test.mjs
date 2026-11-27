@@ -9,7 +9,7 @@ import { createVersionChecker, compareVersions, CURRENT_VERSION, VERSION_ROUTE }
 import { createVersionPanel } from '../agy-capsule/sidecars/agy_capsule/version_ui.mjs';
 import { createSettingsStore } from '../agy-capsule/sidecars/agy_capsule/settings.mjs';
 import { createPresentation } from '../agy-capsule/sidecars/agy_capsule/ui.mjs';
-import { startPanel, UI_HTML } from '../agy-capsule/sidecars/agy_capsule/server.mjs';
+import { startPanel, UI_HTML, UPDATES_DISABLED } from '../agy-capsule/sidecars/agy_capsule/server.mjs';
 import { UPDATE_ROUTE } from '../agy-capsule/sidecars/agy_capsule/version_update.mjs';
 
 const release = tag => Response.json({ tag_name: tag, html_url: 'https://untrusted.example/' });
@@ -466,4 +466,59 @@ test('installed SDK serves version checks over loopback only and requires an aut
   const requestFresh = await sendVersionRequest(port, 'POST', token, VERSION_ROUTE, { mode: 'manual', fresh: true });
   assert.equal(requestFresh.code, 200);
   assert.equal(externalRequests, 1, 'sequential manual requests share the short cache; only the installer can bypass it');
+});
+
+test('fork disables built-in update checking and one-click updating in server routes and sidebar panel', async () => {
+  assert.equal(UPDATES_DISABLED, true);
+  assert.match(UI_HTML, /id="version-panel" data-updates-disabled="true"/);
+  assert.match(UI_HTML, /id="version-disabled-note"/);
+
+  const routes = new Map();
+  class SidecarApp {
+    api(path, fn, method = 'POST') { routes.set(method + ' ' + path, fn); }
+    page() {}
+    run() {}
+  }
+  await startPanel(() => ({ SidecarApp }), { ANTIGRAVITY_SIDECAR_UI_TOKEN: 'fixture' });
+  assert.deepEqual(routes.get('POST ' + VERSION_ROUTE)({ mode: 'manual' }), {
+    status: 'disabled', currentVersion: CURRENT_VERSION, reason: 'disabled',
+  });
+  assert.deepEqual(routes.get('POST ' + UPDATE_ROUTE)({ version: '999.0.0' }), {
+    status: 'error', reason: 'disabled', diagnostics: { step: 'start' },
+  });
+
+  const ids = ['check', 'notify', 'status', 'notice', 'available', 'release', 'dismiss', 'update',
+    'copy-diagnostics', 'copy-prompt', 'copy-status', 'diagnostics', 'disabled-note'];
+  const nodes = Object.fromEntries(ids.map(id => [id, {
+    textContent: '', title: '', hidden: id === 'notice', disabled: false, dataset: {}, attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, fn) { if (name === 'click') this.click = fn; },
+    removeAttribute(name) { delete this[name]; },
+    focus() {},
+    select() {},
+  }]));
+  const root = { querySelector: key => nodes[key.slice('#version-'.length)], ownerDocument: {} };
+  let calls = 0;
+  const panel = createVersionPanel(
+    root,
+    () => { calls++; return { status: 'update' }; },
+    () => { calls++; },
+    () => { calls++; return { status: 'updated' }; },
+    () => 0,
+    'win32',
+    true,
+  );
+  const { dictionaries } = createPresentation();
+  panel.sync({ settingsLanguage: 'zh-CN', notifyUpdates: true }, dictionaries['zh-CN']);
+  assert.equal(nodes['disabled-note'].textContent, dictionaries['zh-CN'].versionDisabled);
+  assert.equal(nodes['disabled-note'].title, dictionaries['zh-CN'].versionDisabledTip);
+  assert.equal(nodes.check.disabled, true);
+  assert.equal(nodes.notify.disabled, true);
+  assert.equal(nodes.update.disabled, true);
+  assert.equal(nodes.notice.hidden, true);
+  await panel.checkAutomatically();
+  await panel.checkManually();
+  nodes.notify.click();
+  nodes.update.click();
+  assert.equal(calls, 0);
 });

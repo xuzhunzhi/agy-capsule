@@ -1,8 +1,9 @@
 // Used inside the sidebar's inline runtime, with no imports.
-export function createVersionPanel(root, check, saveSettings, install, now = Date.now, system) {
+export function createVersionPanel(root, check, saveSettings, install, now = Date.now, system, disabled = false) {
   const get = id => root.querySelector('#version-' + id);
   const button = get('check');
   const toggle = get('notify');
+  const disabledNote = get('disabled-note');
   const message = get('status');
   const notice = get('notice');
   const details = get('available');
@@ -28,6 +29,18 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     return t.versionRateLimitUntil.replace('{time}', time);
   }
   function render() {
+    if (disabled) {
+      button.disabled = true;
+      toggle.disabled = true;
+      dismiss.disabled = true;
+      updateButton.disabled = true;
+      notice.hidden = true;
+      if (disabledNote) {
+        setText(disabledNote, t.versionDisabled || '');
+        disabledNote.title = t.versionDisabledTip || '';
+      }
+      return;
+    }
     const busy = installing();
     const showUpdate = visibleUpdate();
     const state = showUpdate ? installResult?.status || 'available' : manualBusy ? 'checking'
@@ -97,7 +110,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     render();
   }
   async function checkAutomatically() {
-    if (!enabled || autoBusy || manualBusy || installing() || now() < nextAutoAt) return;
+    if (disabled || !enabled || autoBusy || manualBusy || installing() || now() < nextAutoAt) return;
     const started = revision;
     nextAutoAt = now() + 5 * 60_000;
     autoBusy = true;
@@ -115,7 +128,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     finally { autoBusy = false; }
   }
   async function checkManually() {
-    if (manualBusy || installing()) return;
+    if (disabled || manualBusy || installing()) return;
     revision++;
     dismissed = null;
     update = null;
@@ -131,7 +144,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     finally { manualBusy = false; render(); }
   }
   async function installUpdate() {
-    if (installing() || !visibleUpdate()) return;
+    if (disabled || installing() || !visibleUpdate()) return;
     revision++;
     update = { ...update, manual: true };
     installResult = { status: 'updating' };
@@ -178,7 +191,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
   updateButton.addEventListener('click', () => notice.dataset.state === 'check-error' ? checkManually() : installUpdate());
   copyButton.addEventListener('click', () => copyFailure('diagnostics'));
   promptButton.addEventListener('click', () => copyFailure('prompt'));
-  toggle.addEventListener('click', () => saveSettings({ notifyUpdates: !enabled }));
+  toggle.addEventListener('click', () => { if (!disabled) saveSettings({ notifyUpdates: !enabled }); });
   dismiss.addEventListener('click', () => {
     if (dismiss.disabled) return;
     dismissed = update?.latestVersion;

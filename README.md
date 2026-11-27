@@ -4,7 +4,7 @@
 
 在 Antigravity 输入框底栏显示上下文占用、多模型配额、缓存状态和生成速度，悬停胶囊即可查看面板详情，点击胶囊即可固定面板。
 
-> **Fork 说明**：本仓库（`xuzhunzhi/agy-capsule`）基于 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) 分支维护，额外新增了两项实用功能：**[缓存保温](#上下文)** 与 **[等效 API 价格](#用量统计)**。如需使用本分支版本，可克隆本仓库后在根目录运行 `install.bat` / `update.bat`（macOS / Linux 为 `sh install.sh` / `sh update.sh`）。
+> **Fork 说明**：本仓库（`xuzhunzhi/agy-capsule`）基于 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) 分支维护，额外新增了两项实用功能：**[缓存保温](#上下文)** 与 **[等效 API 价格](#用量统计)**。如需使用本分支版本，可克隆本仓库后在根目录运行 `install.bat`（macOS / Linux 为 `sh install.sh`）。**注意：本 Fork 已暂时禁用内置检查更新与一键更新功能，且尚未测试更新功能（包括 `update.bat` / `update.sh` 及内置更新）是否可用。**
 
 使用的是 **Antigravity IDE 独立编辑器**？可直接在 IDE 的扩展面板搜索 `agy-capsule-ide` 安装，或到 [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/) 查看。详见 [IDE 版安装与功能](./ide/README.md)，以及 [App 与 IDE 的差异](./docs/ide-preview.md)。下文介绍桌面 App 版。
 
@@ -123,6 +123,8 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 在对话顶部 **… → Extensions → agy-capsule** 打开侧栏，顶部可切换「统计」「设置」和「模型」。
 
 设置页顶部显示已安装版本、默认开启的**「更新提醒」**和**「检查更新」**按钮。关闭提醒后不再后台检查，但仍可手动检查。发现新版本时，卡片会显示「当前版本 → 新版本」；点**「更新」**即可下载、校验并自动重载，保留设置，无需重启 Antigravity。也可以点「版本说明」查看 GitHub 发布页，或点 × 收起。更新失败时，卡片会显示原因，并提供重试、手动更新和复制诊断信息。也可以点「复制 AI 提示词」，把更新步骤和诊断信息一起发给 AI。
+
+> **更新暂禁提示**：本 Fork 已暂时禁用内置的「更新提醒」「检查更新」和「一键更新」功能（尚未测试更新流程是否可用，也避免覆盖当前分支改动）；请以手动拉取仓库方式进行同步。
 
 设置保存在 <code>~/.gemini/config/agy-capsule/settings.json</code>（Windows 为 <code>%USERPROFILE%\.gemini\config\agy-capsule\settings.json</code>），更新和卸载插件都不会覆盖；旧版本留下的文件缺少新选项时自动使用默认值。
 

@@ -62,6 +62,8 @@ Provides **Statistics** and **Settings** tabs at the top (settings live exclusiv
 
 ## Install / Update / Uninstall
 
+> **Note**: Built-in update checks and one-click updates (`POST /api/version`, `POST /api/update`) are temporarily disabled in this fork (`UPDATES_DISABLED = true`), and the update flow (`update.bat` / `update.sh` / built-in updater) has not been tested yet.
+
 Run the scripts from the repository root:
 
 | Action | Windows | macOS / Linux |

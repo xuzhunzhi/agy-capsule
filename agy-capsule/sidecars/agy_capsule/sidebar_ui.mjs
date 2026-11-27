@@ -5,7 +5,7 @@ import { EFFORT_BAR_CSS, EFFORT_TRACK_MARKUP } from './effort_bar.mjs';
 import { createMotionThemes } from './motion_themes.mjs';
 import { createVersionPanel } from './version_ui.mjs';
 
-export const PANEL_VERSION = 174;
+export const PANEL_VERSION = 175;
 const presentation = createPresentation();
 
 const PV_SVG = {
@@ -123,7 +123,7 @@ const PV_CONTEXT_ITEMS = [['turn0', '#d4940a', '14.6K', '3%'], ['read', '#388bfd
 const PV_TURN_ITEMS = [['elapsed', 'turnLabel', '42s'], ['requests', 'turnReqsLabel', '2'], ['thinking', 'turnThinking', '640'], ['write', 'turnWrite', '1.4K']];
 
 export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEASES_URL = '', versionRoute: VERSION_ROUTE = '/api/version',
-  updateRoute: UPDATE_ROUTE = '/api/update', diagnosticSystem = '', ide = null }) {
+  updateRoute: UPDATE_ROUTE = '/api/update', diagnosticSystem = '', ide = null, updatesDisabled = false }) {
   return `<!DOCTYPE html>
 <html translate="no">
 <head>
@@ -497,6 +497,8 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     #version-number { color: var(--muted-foreground, #a2a2a9); font-variant-numeric: tabular-nums; }
     .version-controls { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
     .version-controls > .pv-swatch { padding: 4px 7px; white-space: nowrap; font-size: inherit; }
+    .version-disabled-note { font-size: 11.5px; color: var(--muted-foreground, #a2a2a9); padding: 2px 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--border, #555) 70%, transparent); background: color-mix(in srgb, var(--foreground, #ebebeb) 4%, transparent); white-space: nowrap; }
+    .version-panel[data-updates-disabled="true"] .version-controls > button { display: none; }
     #version-notify { border-color: transparent; background: transparent; color: var(--muted-foreground, #a2a2a9); font-weight: 400; }
     #version-notify:hover:not(:disabled) { background: var(--secondary, #303034); }
     #version-notify::before {
@@ -1018,10 +1020,11 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       <button type="button" id="sidebar-tab-fx" role="tab" aria-selected="false" aria-controls="sidebar-fx" tabindex="-1">模型</button>
     </div>
   </div>
-  <div class="version-panel" id="version-panel">
+  <div class="version-panel" id="version-panel"${updatesDisabled ? ' data-updates-disabled="true"' : ''}>
     <div class="version-line">
       <strong id="version-number">${CURRENT_VERSION ? 'v' + CURRENT_VERSION : '—'}</strong>
       <div class="version-controls">
+        ${updatesDisabled ? '<span class="version-disabled-note" id="version-disabled-note"></span>' : ''}
         <button type="button" class="pv-swatch" id="version-notify" aria-pressed="${DEFAULT_SETTINGS.notifyUpdates}" data-active="${DEFAULT_SETTINGS.notifyUpdates}" data-toggle-setting="notifyUpdates"></button>
         <button type="button" class="pv-swatch" id="version-check" aria-describedby="version-status"></button>
       </div>
@@ -1475,6 +1478,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       },
       undefined,
       ${JSON.stringify(diagnosticSystem)},
+      ${Boolean(updatesDisabled)},
     );
     let savingSettings = false;
     let settingsEpoch = 0;

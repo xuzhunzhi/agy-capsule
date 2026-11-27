@@ -4,7 +4,7 @@
 
 Context usage, multi-model quotas, cache status and generation speed in the Antigravity composer footer. Hover a capsule to see its panel; click it to pin the panel open.
 
-> **Fork notice**: This repository (`xuzhunzhi/agy-capsule`) is forked from [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) and adds two features: **[Cache keep-warm](#context)** and **[Equivalent API cost](#usage-history)**. To install or update from this fork, clone the repo and run `install.bat` / `update.bat` on Windows (or `sh install.sh` / `sh update.sh` on macOS/Linux).
+> **Fork notice**: This repository (`xuzhunzhi/agy-capsule`) is forked from [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) and adds two features: **[Cache keep-warm](#context)** and **[Equivalent API cost](#usage-history)**. To install from this fork, clone the repo and run `install.bat` on Windows (or `sh install.sh` on macOS/Linux). **Note: Built-in update checks and one-click updates are temporarily disabled in this fork, and the update flow (`update.bat` / `update.sh` and built-in updating) has not been tested yet.**
 
 Using the **standalone Antigravity IDE**? Install `agy-capsule-ide` from the IDE's Extensions view, or find it on [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/). See the [IDE extension guide](./ide/README.md) for its composer capsules, installation and supported features. The rest of this page describes the desktop App.
 
@@ -123,6 +123,8 @@ If you run into a compatibility issue, please [report it on GitHub](https://gith
 Open **… → Extensions → agy-capsule** from the conversation header, then use the Statistics, Settings, and Models tabs at the top.
 
 The **Settings** tab shows the installed version, an **Update alerts** switch (on by default), and a **Check updates** button. Turning alerts off stops background checks but leaves manual checks available. When a new release is available, the card shows the installed and new versions. Click **Update** to download, verify, and reload the plugin without restarting Antigravity or losing your settings. Click **Release notes** to open the GitHub release, or × to dismiss. If an update fails, the card shows why and offers **Retry**, **Manual update**, and **Copy diagnostics**. Use **Copy AI prompt** to send the update steps and diagnostics to an AI assistant.
+
+> **Updates temporarily disabled**: In this fork, built-in **Update alerts**, **Check updates**, and one-click **Update** are temporarily disabled (untested, and disabled to prevent upstream releases from overwriting fork changes). Sync manually from this repository when needed.
 
 Preferences live in <code>~/.gemini/config/agy-capsule/settings.json</code> (<code>%USERPROFILE%\.gemini\config\agy-capsule\settings.json</code> on Windows). Updates and uninstalls keep them; options missing from older files fall back to defaults.
 

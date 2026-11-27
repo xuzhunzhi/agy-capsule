@@ -66,6 +66,8 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       versionRateLimit: 'GitHub is rate-limiting requests. Try again later.', versionNoRelease: 'GitHub did not return a published release.',
       versionRateLimitUntil: 'GitHub is rate-limiting requests. Try again after {time}.',
       versionInvalidRelease: 'GitHub returned an invalid release version.', versionLocalMissing: 'The installed version could not be read.', versionHttp: 'GitHub returned HTTP {status}.',
+      versionDisabled: 'Updates disabled',
+      versionDisabledTip: 'Built-in update checks and one-click updates are temporarily disabled in this fork (untested). Update manually from the fork repository.',
       cdpRestartPreview: 'Notify once if a client update restart skips the shortcut',
       sideChatCapsulesTip: 'Also show capsules in the side chat composer, next to its model button',
       sidebarStats: 'Statistics', sidebarSettings: 'Settings', sidebarFx: 'Models', sidebarNavigation: 'Sidebar view',
@@ -223,6 +225,8 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       versionRateLimit: 'GitHub 限制了请求频率，请稍后再试。', versionNoRelease: 'GitHub 未返回已发布的版本。',
       versionRateLimitUntil: 'GitHub 暂时限制请求，{time} 后可重试。',
       versionInvalidRelease: 'GitHub 返回的版本号无效。', versionLocalMissing: '无法读取已安装的版本号。', versionHttp: 'GitHub 返回 HTTP {status}。',
+      versionDisabled: '更新已暂禁',
+      versionDisabledTip: '本 Fork 暂禁用内置检查更新与一键更新（尚未测试更新是否可用），请手动拉取仓库更新。',
       cdpRestartPreview: '客户端更新重启未走快捷方式时，弹一次系统提醒',
       sideChatCapsulesTip: '在侧边聊天输入框的模型按钮旁也显示胶囊',
       sidebarStats: '统计', sidebarSettings: '设置', sidebarFx: '模型', sidebarNavigation: 'Sidebar 页面',
@@ -380,6 +384,8 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       versionRateLimit: 'GitHub 限制了請求頻率，請稍後再試。', versionNoRelease: 'GitHub 未傳回已發佈的版本。',
       versionRateLimitUntil: 'GitHub 暫時限制請求，{time} 後可重試。',
       versionInvalidRelease: 'GitHub 傳回的版本號無效。', versionLocalMissing: '無法讀取已安裝的版本號。', versionHttp: 'GitHub 傳回 HTTP {status}。',
+      versionDisabled: '更新已暫停',
+      versionDisabledTip: '本 Fork 暫停用內建檢查更新與一鍵更新（尚未測試更新是否可用），請手動拉取倉庫更新。',
       cdpRestartPreview: '用戶端更新重啟未走捷徑時，彈一次系統提醒',
       sideChatCapsulesTip: '在側邊聊天輸入框的模型按鈕旁也顯示膠囊',
       sidebarStats: '統計', sidebarSettings: '設定', sidebarFx: '模型', sidebarNavigation: 'Sidebar 頁面',
@@ -918,7 +924,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     return { visible, active, pending, disabled, buttonText, compactButtonText, statusText, titleText };
   }
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return { version: 108, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
+  return { version: 109, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 108) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 109) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

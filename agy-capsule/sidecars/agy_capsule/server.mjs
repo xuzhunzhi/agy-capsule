@@ -264,8 +264,9 @@ async function inspectUsage(prefs = settingsStore.read(), activeConversationId =
   return { enabled: true, ...await usageHistory.read({ activeId: activeConversationId }) };
 }
 
+export const UPDATES_DISABLED = true;
 const UI_HTML = createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEASES_URL, versionRoute: VERSION_ROUTE,
-  updateRoute: UPDATE_ROUTE, diagnosticSystem });
+  updateRoute: UPDATE_ROUTE, diagnosticSystem, updatesDisabled: UPDATES_DISABLED });
 
 const rememberCloudTelemetry = cloudTelemetryStore.set;
 export { inspectConversation, inspectUsage, keepWarmManager, UI_HTML, parseGenRow, parseUsageRow, readConversationSnapshot, readConversationUsage, rememberCloudTelemetry };
@@ -313,8 +314,12 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
     if (action === 'status') return keepWarmManager.status(conversationId);
     return keepWarmManager.toggle(conversationId);
   }, 'POST');
-  app.api(VERSION_ROUTE, data => checkVersion(data?.mode), 'POST');
-  app.api(UPDATE_ROUTE, data => updatePlugin(data?.version), 'POST');
+  app.api(VERSION_ROUTE, data => UPDATES_DISABLED
+    ? { status: 'disabled', currentVersion: CURRENT_VERSION, reason: 'disabled' }
+    : checkVersion(data?.mode), 'POST');
+  app.api(UPDATE_ROUTE, data => UPDATES_DISABLED
+    ? { status: 'error', reason: 'disabled', diagnostics: { step: 'start' } }
+    : updatePlugin(data?.version), 'POST');
   app.api('/api/fix-cdp-shortcut', () => cdpNotice.fixShortcuts(), 'POST');
   const ready = app.run();
   installAsyncHostRoutes(app);
