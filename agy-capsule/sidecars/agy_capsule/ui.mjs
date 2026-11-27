@@ -5,6 +5,21 @@ export function createPresentation(turnFactory = createTurnPresentation) {
   const dictionaries = {
     en: {
       cache: 'Cache', turn0: 'Turn0', read: 'Read', think: 'Think', write: 'Write',
+      keepWarm: 'Keep warm', keepWarmOn: 'Warming', keepWarmOff: 'Keep warm',
+      keepWarmPending: 'Pinging…', keepWarmNext: 'Next {t} · {n}/{max}', keepWarmBusy: 'Busy · {n}/{max}',
+      keepWarmLowContext: '< {k}K',
+      keepWarmSettings: 'Cache keep-warm', keepWarmIntervalMin: 'Interval (min)', keepWarmMaxPings: 'Max pings',
+      keepWarmMinContextK: 'Min context (K)', keepWarmMinHitPct: 'Min hit rate (%)', keepWarmPrompt: 'Keep-warm prompt',
+      keepWarmIntervalShort: 'Interval', keepWarmMaxShort: 'Max', keepWarmMinContextShort: 'Min ctx', keepWarmMinHitShort: 'Min hit',
+      keepWarmIntervalMinTip: 'Keep-warm interval (1–30 min): send a keep-warm ping after this much idle time.',
+      keepWarmMaxPingsTip: 'Max consecutive pings (1–20): auto-stops after this many idle pings; resets when you send a new message.',
+      keepWarmMinContextKTip: 'Minimum context (10–1000 K): keep-warm only activates once context reaches this size.',
+      keepWarmMinHitPctTip: 'Circuit-breaker hit rate (0–95%): auto-stops immediately if a ping’s cache hit rate drops below this threshold.',
+      keepWarmPromptTip: 'Keep-warm prompt: minimal message sent in the background; keep it short and forbid tool calls.',
+      keepWarmTip: 'Manual opt-in per chat for remote/idle breaks. Pings only when idle & >= min context; auto-stops on cold miss or max pings.',
+      keepWarmStop_manual: 'Stopped', keepWarmStop_max_pings: 'Stopped (max pings)',
+      keepWarmStop_cold_miss: 'Stopped (cold {pct}%)', keepWarmStop_request_error: 'Stopped (error)',
+      keepWarmStop_low_context: 'Stopped (low ctx)', keepWarmStop_send_failed: 'Stopped (send failed)',
       used: 'used', fiveHours: '5 Hours', weekly: 'Weekly', soon: 'soon', active: 'Active',
       settings: 'Display settings', language: "Display language",
       cdpTitle: 'Footer capsule is off',
@@ -77,7 +92,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: 'The request failed authentication or permission checks. Check sign-in and account access.',
       detail_service_unavailable: 'The model service is temporarily unavailable. Retry later or switch models.',
       detail_unknown: 'The model request failed, but the reported information does not identify a known cause.',
-      showSpeed: 'Generation speed', showRequestMetrics: 'Last request', showUsageActivity: 'Token activity', showModelUsage: 'Usage by model',
+      showSpeed: 'Generation speed', showRequestMetrics: 'Last request', showUsageActivity: 'Token activity', showModelUsage: 'Usage by model', showUsageCost: 'Equivalent API cost',
       speedAnimation: 'Effects',
       saveFailed: 'Could not save. Please try again.',
       panelAuthFailed: 'This panel is not authorized and cannot display statistics. Close it and reopen agy-capsule from Antigravity. (S1)',
@@ -147,6 +162,21 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     },
     'zh-CN': {
       cache: '缓存', turn0: '首轮', read: '读取', think: '思考', write: '写入',
+      keepWarm: '打开保温', keepWarmOn: '保温中', keepWarmOff: '打开保温',
+      keepWarmPending: '保温请求中…', keepWarmNext: '下次 {t} · {n}/{max}', keepWarmBusy: '运行中 · {n}/{max}',
+      keepWarmLowContext: '< {k}K',
+      keepWarmSettings: '缓存保温', keepWarmIntervalMin: '保温间隔（分钟）', keepWarmMaxPings: '最多连续次数',
+      keepWarmMinContextK: '最低上下文（K）', keepWarmMinHitPct: '熔断命中率（%）', keepWarmPrompt: '保温提示词',
+      keepWarmIntervalShort: '间隔', keepWarmMaxShort: '最多', keepWarmMinContextShort: '门槛', keepWarmMinHitShort: '熔断',
+      keepWarmIntervalMinTip: '保温间隔（1–30 分钟）：对话空闲达到该时长后自动发送一次保温请求。',
+      keepWarmMaxPingsTip: '最多连续次数（1–20 次）：无人工消息时最多连续保温次数，达上限自动停止；发新消息后自动清零。',
+      keepWarmMinContextKTip: '最低上下文门槛（10–1000 K）：当前上下文低于该值时不启用保温，避免小对话浪费请求。',
+      keepWarmMinHitPctTip: '缓存命中熔断阈值（0–95%）：保温请求返回的缓存命中率低于该值时立即自动停止，避免冷启动空烧。',
+      keepWarmPromptTip: '保温提示词：后台发送给模型的极简消息内容，建议保持简短并禁止调用工具。',
+      keepWarmTip: '按对话手动开启，适合短暂切出时防缓存过期；仅在空闲且达到上下文门槛时发送，命中率暴跌或达上限自动熔断。',
+      keepWarmStop_manual: '已关闭', keepWarmStop_max_pings: '已停（达上限）',
+      keepWarmStop_cold_miss: '已停（命中 {pct}%）', keepWarmStop_request_error: '已停（请求异常）',
+      keepWarmStop_low_context: '已停（上下文不足）', keepWarmStop_send_failed: '已停（发送失败）',
       used: '已用', fiveHours: '5小时', weekly: '每周', soon: '即将重置', active: '当前',
       settings: '显示设置', language: "显示语言",
       cdpTitle: '底栏胶囊未启用',
@@ -219,7 +249,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: '本次请求未通过验证或权限检查，请检查登录状态和账号权限。',
       detail_service_unavailable: '模型服务暂不可用，可稍后重试或切换其他模型。',
       detail_unknown: '本次模型请求失败，但报告的信息不足以识别已知原因。',
-      showSpeed: '生成速度', showRequestMetrics: '最近请求', showUsageActivity: 'Token 活动', showModelUsage: '按模型统计用量',
+      showSpeed: '生成速度', showRequestMetrics: '最近请求', showUsageActivity: 'Token 活动', showModelUsage: '按模型统计用量', showUsageCost: '等效 API 价格',
       speedAnimation: '动效',
       saveFailed: '保存失败，请重试。',
       panelAuthFailed: '此面板未获授权，无法显示统计。请关闭侧栏，再从 Antigravity 中重新打开 agy-capsule。（S1）',
@@ -289,6 +319,21 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     },
     'zh-TW': {
       cache: '快取', turn0: '首輪', read: '讀取', think: '思考', write: '寫入',
+      keepWarm: '開啟保溫', keepWarmOn: '保溫中', keepWarmOff: '開啟保溫',
+      keepWarmPending: '保溫請求中…', keepWarmNext: '下次 {t} · {n}/{max}', keepWarmBusy: '執行中 · {n}/{max}',
+      keepWarmLowContext: '< {k}K',
+      keepWarmSettings: '快取保溫', keepWarmIntervalMin: '保溫間隔（分鐘）', keepWarmMaxPings: '最多連續次數',
+      keepWarmMinContextK: '最低上下文（K）', keepWarmMinHitPct: '熔斷命中率（%）', keepWarmPrompt: '保溫提示詞',
+      keepWarmIntervalShort: '間隔', keepWarmMaxShort: '最多', keepWarmMinContextShort: '門檻', keepWarmMinHitShort: '熔斷',
+      keepWarmIntervalMinTip: '保溫間隔（1–30 分鐘）：對話空閒達該時長後自動發送一次保溫請求。',
+      keepWarmMaxPingsTip: '最多連續次數（1–20 次）：無人工訊息時最多連續保溫次數，達上限自動停止；發新訊息後自動重設。',
+      keepWarmMinContextKTip: '最低上下文門檻（10–1000 K）：目前上下文低於該值時不啟用保溫，避免小對話浪費請求。',
+      keepWarmMinHitPctTip: '快取命中熔斷閾值（0–95%）：保溫請求回傳的快取命中率低於該值時立即自動停止，避免冷啟動空燒。',
+      keepWarmPromptTip: '保溫提示詞：背景發送給模型的極簡訊息內容，建議保持簡短並禁止呼叫工具。',
+      keepWarmTip: '依對話手動開啟，適合短暫離開時防快取過期；僅在空閒且達上下文門檻時發送，命中率驟降或達上限自動熔斷。',
+      keepWarmStop_manual: '已關閉', keepWarmStop_max_pings: '已停（達上限）',
+      keepWarmStop_cold_miss: '已停（命中 {pct}%）', keepWarmStop_request_error: '已停（請求異常）',
+      keepWarmStop_low_context: '已停（上下文不足）', keepWarmStop_send_failed: '已停（發送失敗）',
       used: '已用', fiveHours: '5小時', weekly: '每週', soon: '即將重設', active: '目前',
       settings: '顯示設定', language: "顯示語言",
       cdpTitle: '底欄膠囊未啟用',
@@ -361,7 +406,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: '本次請求未通過驗證或權限檢查，請檢查登入狀態和帳號權限。',
       detail_service_unavailable: '模型服務暫不可用，可稍後重試或切換其他模型。',
       detail_unknown: '本次模型請求失敗，但回報的資訊不足以識別已知原因。',
-      showSpeed: '生成速度', showRequestMetrics: '最近請求', showUsageActivity: 'Token 活動', showModelUsage: '按模型統計用量',
+      showSpeed: '生成速度', showRequestMetrics: '最近請求', showUsageActivity: 'Token 活動', showModelUsage: '按模型統計用量', showUsageCost: '等效 API 價格',
       speedAnimation: '動效',
       saveFailed: '儲存失敗，請重試。',
       panelAuthFailed: '此面板未獲授權，無法顯示統計。請關閉側欄，再從 Antigravity 中重新開啟 agy-capsule。（S1）',
@@ -839,8 +884,41 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     applyQuotaTooltips(root, t);
     return t;
   }
+  function keepWarmView(kw, t = dictionaries.en, now = Date.now()) {
+    if (!kw || typeof kw !== 'object') return { visible: false, active: false, pending: false, disabled: true, buttonText: t.keepWarmOff, compactButtonText: t.keepWarmOff, statusText: '', titleText: '' };
+    const active = kw.armed === true;
+    const pending = kw.pendingPing === true;
+    const visible = kw.reason !== 'no_conversation' && (kw.eligible === true || active || Boolean(kw.stopReason && kw.stopReason !== 'manual'));
+    const disabled = !active && !kw.eligible;
+    let statusText = '';
+    let compactButtonText = t.keepWarmOff;
+    if (pending) {
+      statusText = t.keepWarmPending;
+      compactButtonText = t.keepWarmPending;
+    } else if (active) {
+      if (Number.isFinite(kw.nextPingAt)) {
+        const sec = Math.max(0, Math.ceil((kw.nextPingAt - now) / 1000));
+        const mmss = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+        statusText = t.keepWarmNext.replace('{t}', mmss).replace('{n}', String(kw.pingsSent ?? 0)).replace('{max}', String(kw.maxPings ?? 3));
+        compactButtonText = `${t.keepWarmOn} ${mmss}`;
+      } else {
+        statusText = t.keepWarmBusy.replace('{n}', String(kw.pingsSent ?? 0)).replace('{max}', String(kw.maxPings ?? 3));
+        compactButtonText = t.keepWarmOn;
+      }
+    } else if (kw.stopReason && kw.stopReason !== 'manual') {
+      const key = 'keepWarmStop_' + kw.stopReason;
+      statusText = (t[key] || kw.stopReason).replace('{pct}', String(kw.lastPingHitPct ?? 0));
+      compactButtonText = statusText;
+    } else if (!kw.eligible && kw.reason === 'low_context') {
+      statusText = t.keepWarmLowContext.replace('{k}', String(kw.minContextK ?? 100));
+    }
+    const buttonText = active ? t.keepWarmOn : t.keepWarmOff;
+    const detail = statusText && compactButtonText !== statusText ? statusText : '';
+    const titleText = [detail, t.keepWarmTip, kw.lastError].filter(Boolean).join('\n');
+    return { visible, active, pending, disabled, buttonText, compactButtonText, statusText, titleText };
+  }
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return { version: 103, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
+  return { version: 108, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 103) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 108) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

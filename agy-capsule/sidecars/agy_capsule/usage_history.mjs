@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileStamp } from './sqlite_cache.mjs';
+import { addCost, emptyCost, estimateRequestCost } from './pricing.mjs';
 
 const COUNTERS = ['uncached', 'cacheRead', 'cacheWrite', 'output'];
 const RECENT_WRITE_MS = 60_000;
@@ -35,7 +36,7 @@ function preferRequest(candidate, known) {
 // Adds requests up per local day and, within a day, per model. A response stored in more than
 // one conversation file is one request and keeps its fullest record; a request without a start
 // time counts towards no day.
-export function summarizeUsage(requests) {
+export function summarizeUsage(requests, { includeCost = false } = {}) {
   const identified = new Map();
   const counted = [];
   for (const request of requests) {
@@ -44,20 +45,25 @@ export function summarizeUsage(requests) {
     if (!known || preferRequest(request, known)) identified.set(request.id, request);
   }
   for (const request of identified.values()) counted.push(request);
-  const emptyBucket = () => ({ requests: 0, uncached: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
-  const add = (bucket, request) => {
+  const emptyBucket = () => ({
+    requests: 0, uncached: 0, cacheRead: 0, cacheWrite: 0, output: 0,
+    ...(includeCost ? { cost: emptyCost() } : {}),
+  });
+  const add = (bucket, request, reqCost) => {
     bucket.requests++;
     for (const key of COUNTERS) bucket[key] += request[key];
+    if (includeCost) addCost(bucket.cost, reqCost);
   };
   const days = new Map();
   const undated = emptyBucket();
   for (const request of counted) {
-    if (request.at === null) { add(undated, request); continue; }
+    const reqCost = includeCost ? estimateRequestCost(request) : null;
+    if (request.at === null) { add(undated, request, reqCost); continue; }
     const date = localDay(request.at);
     const day = days.get(date) ?? days.set(date, { total: emptyBucket(), models: new Map() }).get(date);
-    add(day.total, request);
+    add(day.total, request, reqCost);
     const model = request.model || '';
-    add(day.models.get(model) ?? day.models.set(model, emptyBucket()).get(model), request);
+    add(day.models.get(model) ?? day.models.set(model, emptyBucket()).get(model), request, reqCost);
   }
   return {
     days: [...days].sort(byKey).map(([date, day]) => ({
@@ -92,6 +98,7 @@ export function createUsageHistory({
   recentMs = RECENT_WRITE_MS,
   now = Date.now,
   pause = () => new Promise(resolve => setImmediate(resolve)),
+  includeCost = false,
 }) {
   const files = new Map();
   let totals = null;
@@ -148,7 +155,7 @@ export function createUsageHistory({
     }
     if (changed) {
       const ordered = [...files.entries()].sort(byKey).flatMap(([, file]) => file.requests);
-      totals = summarizeUsage(ordered);
+      totals = summarizeUsage(ordered, { includeCost });
     }
     return { ...totals, unread };
   }

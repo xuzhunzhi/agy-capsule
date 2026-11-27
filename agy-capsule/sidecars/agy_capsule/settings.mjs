@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-export const DEFAULT_SETTINGS = Object.freeze({ language: 'en', settingsLanguage: 'zh-CN', panelLayout: 'natural', density: 'compact', quotaIndicator: 'ring', cacheIndicator: 'icon', labelCase: 'lowercase', resetFormat: 'compact', contextLayout: 'columns', turnLayout: 'columns', contextMarker: 'square', turnMarker: 'square', showContextBreakdown: true, columnLabel: true, columnValue: true, columnPercent: false, columnOrder: 'label,value,percent', highlightActiveModel: false, modelEffortPicker: false, showEffortBar: false, hideModelTags: false, hideDefaultEffort: false, customizeModelList: false, hiddenModels: Object.freeze([]), hideUnavailableQuota: true, showCacheHitInFooter: false, showCacheWarnings: true, cacheWarnMin: 3, cacheColdMin: 4, showContextWarnings: true, showRequestErrors: true, notifyCdpRestart: true, showSideChatCapsules: false, notifyUpdates: true, showSpeed: true, speedAnimation: false, showRequestMetrics: true, showTurnMetrics: false, showQueueWarnings: true, queueWarnSec: 30, showUsageActivity: false, showModelUsage: false, effortMotion: 'fast', effortTicks: 'highlight', showModelDots: true, effortTheme: 'auto', geminiTheme: 'physical', claudeTheme: 'matrix', codexTheme: 'nebula', orchestratorMode: 'follow', orchestrator3dStyle: 'helix', orchestratorIcon: 'prism' });
+export const DEFAULT_SETTINGS = Object.freeze({ language: 'en', settingsLanguage: 'zh-CN', panelLayout: 'natural', density: 'compact', quotaIndicator: 'ring', cacheIndicator: 'icon', labelCase: 'lowercase', resetFormat: 'compact', contextLayout: 'columns', turnLayout: 'columns', contextMarker: 'square', turnMarker: 'square', showContextBreakdown: true, columnLabel: true, columnValue: true, columnPercent: false, columnOrder: 'label,value,percent', highlightActiveModel: false, modelEffortPicker: false, showEffortBar: false, hideModelTags: false, hideDefaultEffort: false, customizeModelList: false, hiddenModels: Object.freeze([]), hideUnavailableQuota: true, showCacheHitInFooter: false, showCacheWarnings: true, cacheWarnMin: 3, cacheColdMin: 4, keepWarmIntervalMin: 5, keepWarmMaxPings: 3, keepWarmMinContextK: 100, keepWarmMinHitPct: 50, keepWarmPrompt: 'Cache keep-alive ping. Do not call any tools, do not think extensively, reply with only "ok".', showContextWarnings: true, showRequestErrors: true, notifyCdpRestart: true, showSideChatCapsules: false, notifyUpdates: true, showSpeed: true, speedAnimation: false, showRequestMetrics: true, showTurnMetrics: false, showQueueWarnings: true, queueWarnSec: 30, showUsageActivity: false, showModelUsage: false, showUsageCost: false, effortMotion: 'fast', effortTicks: 'highlight', showModelDots: true, effortTheme: 'auto', geminiTheme: 'physical', claudeTheme: 'matrix', codexTheme: 'nebula', orchestratorMode: 'follow', orchestrator3dStyle: 'helix', orchestratorIcon: 'prism' });
 const choices = {
   language: ['en', 'zh-CN', 'zh-TW'],
   settingsLanguage: ['en', 'zh-CN', 'zh-TW'],
@@ -42,6 +42,7 @@ const choices = {
   showQueueWarnings: [true, false],
   showUsageActivity: [true, false],
   showModelUsage: [true, false],
+  showUsageCost: [true, false],
   effortMotion: ['fast', 'full'],
   effortTicks: ['highlight', 'dim', 'hidden'],
   showModelDots: [true, false],
@@ -56,6 +57,10 @@ const choices = {
 const numericRanges = {
   cacheWarnMin: [1, 998],
   cacheColdMin: [2, 999],
+  keepWarmIntervalMin: [1, 30],
+  keepWarmMaxPings: [1, 20],
+  keepWarmMinContextK: [10, 1000],
+  keepWarmMinHitPct: [0, 95],
   queueWarnSec: [1, 999],
 };
 
@@ -69,7 +74,9 @@ export function validateSettings(raw) {
   const validLists = Array.isArray(raw?.hiddenModels)
     ? [['hiddenModels', [...new Set(raw.hiddenModels.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim()))].slice(0, 200)]]
     : [];
-  return Object.fromEntries([...validChoices, ...validNumbers, ...validLists]);
+  const promptText = typeof raw?.keepWarmPrompt === 'string' ? raw.keepWarmPrompt.trim() : '';
+  const validStrings = promptText.length > 0 && promptText.length <= 200 ? [['keepWarmPrompt', promptText]] : [];
+  return Object.fromEntries([...validChoices, ...validNumbers, ...validLists, ...validStrings]);
 }
 
 export function normalizeSettings(raw = {}) {

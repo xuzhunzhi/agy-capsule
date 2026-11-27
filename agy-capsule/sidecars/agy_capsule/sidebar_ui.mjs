@@ -5,7 +5,7 @@ import { EFFORT_BAR_CSS, EFFORT_TRACK_MARKUP } from './effort_bar.mjs';
 import { createMotionThemes } from './motion_themes.mjs';
 import { createVersionPanel } from './version_ui.mjs';
 
-export const PANEL_VERSION = 169;
+export const PANEL_VERSION = 174;
 const presentation = createPresentation();
 
 const PV_SVG = {
@@ -52,6 +52,7 @@ const PV_CARD_PREVIEW = {
   </div>`,
   showUsageActivity: `<div class="pv-usage-heat">${[0, 1, 0, 2, 3, 1, 0, 4, 2, 1, 3, 0, 1, 2, 4, 3, 1, 2].map(level => `<i class="usage-cell" data-level="${level}"></i>`).join('')}</div>`,
   showModelUsage: `<div class="pv-usage-bars">${[[5, 3], [8, 2], [4, 6], [9, 5], [6, 2], [10, 7], [7, 4], [3, 2]].map(([lower, upper]) => `<span><i style="height:${upper}px;background:#e86a24"></i><i style="height:${lower}px;background:#388bfd"></i></span>`).join('')}</div>`,
+  showUsageCost: `<div class="pv-usage-cost"><span class="pv-pill">142M · ≈\$28.40</span></div>`,
 };
 
 const renderCheckCard = ({ id, helpId = id, key, tip = '', checked = false, preview = PV_CARD_PREVIEW[key] || '' }) => `
@@ -182,7 +183,9 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
+      row-gap: 4px;
       font-size: 13.5px;
       line-height: 1.35;
       padding-bottom: var(--agy-section-gap, 6px);
@@ -239,6 +242,93 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       font-weight: 400;
     }
     .cache-k:empty { display: none; }
+    .keepwarm-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      min-width: 0;
+      flex-shrink: 0;
+      font-size: 11.5px;
+    }
+    .keepwarm-inline[hidden] { display: none; }
+    .keepwarm-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(142, 142, 147, 0.32));
+      background: color-mix(in srgb, var(--foreground, #ebebeb) 5%, transparent);
+      color: var(--foreground, #ebebeb);
+      font: inherit;
+      font-size: 11.5px;
+      line-height: 1.4;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .15s ease, border-color .15s ease, color .15s ease;
+    }
+    .keepwarm-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground, #ebebeb) 11%, transparent); }
+    .keepwarm-btn[data-active="true"] {
+      border-color: rgba(78, 168, 78, .65);
+      background: rgba(78, 168, 78, .16);
+      color: #4ea84e;
+      font-weight: 500;
+    }
+    .keepwarm-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .keepwarm-status {
+      color: var(--muted-foreground, #8e8e93);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .keepwarm-settings-grid { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px; }
+    .keepwarm-field { width: 100%; height: 24px; padding: 0 7px; gap: 4px; cursor: text; }
+    .keepwarm-field-label { margin-right: auto; font-size: 11px; color: var(--muted-foreground, #8e8e93); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .keepwarm-field input[type="number"] { width: 32px; flex-shrink: 0; }
+    .keepwarm-prompt-wrap { position: relative; display: flex; flex-direction: column; gap: 3px; }
+    .keepwarm-prompt-label { font-size: 11px; color: var(--muted-foreground, #8e8e93); }
+    .keepwarm-prompt-input {
+      width: 100%;
+      padding: 4px 7px;
+      border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--foreground, #ebebeb) 14%, transparent);
+      background: color-mix(in srgb, var(--foreground, #ebebeb) 5%, transparent);
+      color: var(--foreground, #ebebeb);
+      font: inherit;
+      font-size: 11.5px;
+      outline: none;
+    }
+    .keepwarm-prompt-input:focus { border-color: #388bfd; }
+    .keepwarm-field-tip {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(100% + 5px);
+      z-index: 12;
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border, #444);
+      background: var(--card, #222225);
+      color: var(--foreground, #ebebeb);
+      font-size: 11.5px;
+      line-height: 1.45;
+      white-space: normal;
+      box-shadow: 0 3px 12px #0003;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity .12s ease;
+    }
+    .keepwarm-field:hover .keepwarm-field-tip,
+    .keepwarm-field:focus-within .keepwarm-field-tip,
+    .keepwarm-prompt-wrap:hover .keepwarm-field-tip,
+    .keepwarm-prompt-wrap:focus-within .keepwarm-field-tip {
+      opacity: 1;
+      visibility: visible;
+    }
+    .keepwarm-tip { white-space: normal; line-height: 1.38; }
     .summary-row {
       display: flex;
       flex-wrap: wrap;
@@ -678,6 +768,11 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .usage-total { display: flex; flex-direction: column; min-width: 0; }
     .usage-total > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .usage-total > b { overflow: hidden; text-overflow: ellipsis; font-weight: 500; white-space: nowrap; color: var(--foreground, #ebebeb); color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+    .usage-cost { font-size: 11px; color: #4ea84e; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .usage-model.has-cost { grid-template-columns: 10px minmax(0, 1fr) auto auto auto; }
+    .usage-model-cost { min-width: 48px; text-align: right; white-space: nowrap; font-size: 11.5px; color: #4ea84e; font-variant-numeric: tabular-nums; }
+    .pv-usage-cost .pv-pill { transition: opacity .18s ease; }
+    [data-setting-card="showUsageCost"][data-checked="false"] .pv-usage-cost .pv-pill { opacity: .4; }
     /* One column per week, newest on the right; a block too narrow for a year drops the oldest weeks. */
     .usage-heat { --usage-cell: 10px; display: flex; justify-content: flex-end; gap: 2px; width: fit-content; max-width: 100%; padding-top: 14px; overflow: hidden; }
     .usage-heat-col { position: relative; flex: none; display: flex; flex-direction: column; gap: 2px; }
@@ -981,6 +1076,10 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
           <div class="cache-left"><span data-i18n="cache">Cache</span><span class="cache-pct" id="val-cache-hit">0%</span><span class="dot" id="dot-cached" style="display:inline-flex;align-items:center;justify-content:center;background:transparent"></span></div>
           <span class="cache-meter" id="cache-meter" hidden><span id="cache-meter-fill"></span></span>
           <div class="cache-k" id="val-cache-hit-k"></div>
+          <span class="keepwarm-inline" id="keepwarm-bar" hidden>
+            <span class="keepwarm-status" id="keepwarm-status"></span>
+            <button type="button" class="keepwarm-btn" id="keepwarm-toggle" aria-pressed="false"></button>
+          </span>
         </div>
 
         <div class="summary-row">
@@ -1101,6 +1200,43 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       </div>
       <div class="setting-preview" aria-hidden="true">${PV_CARD_PREVIEW.showCacheWarnings}</div>
     </div>
+    <div class="setting-card" data-setting-card="keepWarmSettings">
+      <div class="setting-head">
+        <span class="setting-label" data-i18n="keepWarmSettings"></span>
+      </div>
+      <div class="keepwarm-settings-grid">
+        <label class="setting-num keepwarm-field" data-input-setting="keepWarmIntervalMin">
+          <span class="keepwarm-field-label" data-i18n="keepWarmIntervalShort"></span>
+          <input id="setting-keepwarm-interval" name="keepWarmIntervalMin" type="number" min="1" max="30" step="1" value="${DEFAULT_SETTINGS.keepWarmIntervalMin}" inputmode="numeric" />
+          <span class="setting-num-unit">m</span>
+          <span class="keepwarm-field-tip" role="tooltip" data-i18n="keepWarmIntervalMinTip"></span>
+        </label>
+        <label class="setting-num keepwarm-field" data-input-setting="keepWarmMaxPings">
+          <span class="keepwarm-field-label" data-i18n="keepWarmMaxShort"></span>
+          <input id="setting-keepwarm-max" name="keepWarmMaxPings" type="number" min="1" max="20" step="1" value="${DEFAULT_SETTINGS.keepWarmMaxPings}" inputmode="numeric" />
+          <span class="setting-num-unit">×</span>
+          <span class="keepwarm-field-tip" role="tooltip" data-i18n="keepWarmMaxPingsTip"></span>
+        </label>
+        <label class="setting-num keepwarm-field" data-input-setting="keepWarmMinContextK">
+          <span class="keepwarm-field-label" data-i18n="keepWarmMinContextShort"></span>
+          <input id="setting-keepwarm-min-ctx" name="keepWarmMinContextK" type="number" min="10" max="1000" step="10" value="${DEFAULT_SETTINGS.keepWarmMinContextK}" inputmode="numeric" />
+          <span class="setting-num-unit">K</span>
+          <span class="keepwarm-field-tip" role="tooltip" data-i18n="keepWarmMinContextKTip"></span>
+        </label>
+        <label class="setting-num keepwarm-field" data-input-setting="keepWarmMinHitPct">
+          <span class="keepwarm-field-label" data-i18n="keepWarmMinHitShort"></span>
+          <input id="setting-keepwarm-min-hit" name="keepWarmMinHitPct" type="number" min="0" max="95" step="5" value="${DEFAULT_SETTINGS.keepWarmMinHitPct}" inputmode="numeric" />
+          <span class="setting-num-unit">%</span>
+          <span class="keepwarm-field-tip" role="tooltip" data-i18n="keepWarmMinHitPctTip"></span>
+        </label>
+      </div>
+      <label class="keepwarm-prompt-wrap">
+        <span class="keepwarm-prompt-label" data-i18n="keepWarmPrompt"></span>
+        <input id="setting-keepwarm-prompt" class="keepwarm-prompt-input" name="keepWarmPrompt" type="text" maxlength="200" data-input-setting="keepWarmPrompt" value="${presentation.escapeHtml(DEFAULT_SETTINGS.keepWarmPrompt)}" />
+        <span class="keepwarm-field-tip" role="tooltip" data-i18n="keepWarmPromptTip"></span>
+      </label>
+      <div class="setting-preview keepwarm-tip" data-i18n="keepWarmTip"></div>
+    </div>
     ${renderCheckCard({ id: 'setting-context-warnings', key: 'showContextWarnings', checked: true })}
     ${renderCheckCard({ id: 'setting-request-errors', key: 'showRequestErrors', checked: true })}
     ${renderCheckCard({ id: 'setting-notify-cdp-restart', helpId: 'notify-cdp-restart', key: 'notifyCdpRestart', tip: 'cdpRestartPreview', checked: DEFAULT_SETTINGS.notifyCdpRestart })}
@@ -1184,6 +1320,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     </div>
     ${renderCheckCard({ id: 'setting-usage-activity', key: 'showUsageActivity', checked: DEFAULT_SETTINGS.showUsageActivity })}
     ${renderCheckCard({ id: 'setting-model-usage', key: 'showModelUsage', checked: DEFAULT_SETTINGS.showModelUsage })}
+    ${renderCheckCard({ id: 'setting-usage-cost', key: 'showUsageCost', checked: DEFAULT_SETTINGS.showUsageCost })}
   </section>
 
   <section class="settings settings-fx sidebar-view" id="sidebar-fx" role="tabpanel" aria-labelledby="sidebar-tab-fx" tabindex="0" hidden>
@@ -1363,7 +1500,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       const root = document.getElementById('usage-root');
       const hidden = !usageEnabled();
       if (root.hidden !== hidden) root.hidden = hidden;
-      const common = { today: usageUi.localDay(Date.now()), language: document.body.dataset.language };
+      const common = { today: usageUi.localDay(Date.now()), language: document.body.dataset.language, showCost: prefs.showUsageCost === true };
       const views = { activity: { ...common, scale: usageScale }, models: { ...common, period: usagePeriod, shift: usageShift, showUnread: !shown.activity } };
       for (const name of ['activity', 'models']) {
         const block = document.getElementById('usage-' + name);
@@ -1997,7 +2134,13 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         const tip = settingsLabels[numInput.name] || numInput.name;
         numInput.setAttribute('aria-label', tip);
         const wrap = numInput.closest('.setting-num');
-        if (wrap) wrap.title = tip;
+        if (wrap && !wrap.classList.contains('keepwarm-field')) wrap.title = tip;
+      }
+      for (const textInput of document.querySelectorAll('.settings input[type="text"][name]')) {
+        if (forceInputs || document.activeElement !== textInput) textInput.value = String(prefs[textInput.name] ?? '');
+        const tip = settingsLabels[textInput.name] || textInput.name;
+        textInput.setAttribute('aria-label', tip);
+        if (!textInput.closest('.keepwarm-prompt-wrap')) textInput.title = tip;
       }
       const { warnMin, coldMin } = presentation.cacheThresholds(prefs);
       const pvFresh = document.querySelector('[data-cache-pv="fresh"]');
@@ -2151,6 +2294,17 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
           select.value = String(clamped);
           if (clamped === prefs[select.name]) return;
           void saveSettings({ [select.name]: clamped });
+          return;
+        }
+        if (select.type === 'text') {
+          const trimmed = select.value.trim();
+          if (!trimmed) {
+            select.value = String(prefs[select.name] ?? '');
+            return;
+          }
+          select.value = trimmed;
+          if (trimmed === prefs[select.name]) return;
+          void saveSettings({ [select.name]: trimmed });
           return;
         }
         const value = select.type === 'checkbox' ? select.checked !== (select.name === 'modelEffortPicker') : select.value;
@@ -2411,7 +2565,47 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         statsSig = sig;
       }
       renderCache(d, now);
+      renderKeepWarm(d, now);
       renderQuota(d.quotaGroups, now, d.quotaStaleAt);
+    }
+
+    let keepWarmBusy = false;
+    function renderKeepWarm(d, now) {
+      const bar = document.getElementById('keepwarm-bar');
+      const btn = document.getElementById('keepwarm-toggle');
+      const statusEl = document.getElementById('keepwarm-status');
+      if (!bar || !btn || !statusEl) return;
+      const view = presentation.keepWarmView(d?.keepWarm, labels, now);
+      bar.hidden = !view.visible;
+      if (!view.visible) return;
+      btn.disabled = keepWarmBusy || view.disabled;
+      btn.dataset.active = String(view.active);
+      btn.setAttribute('aria-pressed', String(view.active));
+      if (btn.textContent !== view.buttonText) btn.textContent = view.buttonText;
+      if (statusEl.textContent !== view.statusText) statusEl.textContent = view.statusText;
+      bar.title = view.titleText;
+    }
+    const keepWarmBtn = document.getElementById('keepwarm-toggle');
+    if (keepWarmBtn) {
+      keepWarmBtn.addEventListener('click', async () => {
+        if (keepWarmBusy || panelLocked) return;
+        const convId = syncConversation();
+        if (!convId) return;
+        keepWarmBusy = true;
+        if (lastData) renderKeepWarm(lastData, Date.now());
+        try {
+          const res = await postApi('/api/keep-warm', { action: 'toggle', conversationId: convId });
+          const next = await res?.json();
+          if (next && lastData) {
+            lastData = { ...lastData, keepWarm: next };
+            renderKeepWarm(lastData, Date.now());
+          }
+        } catch {}
+        finally {
+          keepWarmBusy = false;
+          if (lastData) renderKeepWarm(lastData, Date.now());
+        }
+      });
     }
 
     function renderCache(d, now) {

@@ -13,7 +13,7 @@ import { createUpstreamEffort } from './effort_upstream.mjs';
 import { readCloudTrajectory } from './cloud_telemetry.mjs';
 import { createPresentation, getPresentationScript } from './ui.mjs';
 
-const { escapeHtml, appearance, cacheView, contextBreakdown, quotaView, quotaStaleNote, makeRingSvg } = createPresentation();
+const { escapeHtml, appearance, cacheView, keepWarmView, contextBreakdown, quotaView, quotaStaleNote, makeRingSvg } = createPresentation();
 
 const INTERVAL_MS = 1000;
 const INSTANCE_TS = Date.now();
@@ -173,11 +173,11 @@ function pageMount(d, childAnchor = null) {
   if (host.getAttribute('translate') !== 'no') host.setAttribute('translate', 'no');
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '143') {
+  if (root.getAttribute('data-deck-ver') !== '145') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '143');
+    root.setAttribute('data-deck-ver', '145');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -567,6 +567,24 @@ function pageMount(d, childAnchor = null) {
         #deck-metrics-strip .dk-cache-k:empty {
           display: none;
         }
+        #deck-metrics-strip .dk-kw-dot {
+          width: 6px; height: 6px; border-radius: 50%; background: #4ea84e; flex-shrink: 0;
+          box-shadow: 0 0 0 2px rgba(78, 168, 78, 0.22);
+        }
+        #deck-metrics-strip .dk-kw-dot[hidden] { display: none; }
+        #deck-metrics-strip .dk-kw-btn {
+          margin-left: auto; padding: 1px 7px; border-radius: 999px; flex-shrink: 0;
+          border: 1px solid var(--border, rgba(142, 142, 147, 0.34));
+          background: color-mix(in srgb, var(--foreground, #18181b) 5%, transparent);
+          color: var(--foreground, #18181b); font: inherit; font-size: 11px; line-height: 1.4;
+          cursor: pointer; white-space: nowrap;
+        }
+        #deck-metrics-strip .dk-kw-btn[hidden] { display: none; }
+        #deck-metrics-strip .dk-kw-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground, #18181b) 11%, transparent); }
+        #deck-metrics-strip .dk-kw-btn[data-active="true"] {
+          border-color: rgba(78, 168, 78, 0.65); background: rgba(78, 168, 78, 0.16); color: #4ea84e; font-weight: 500;
+        }
+        #deck-metrics-strip .dk-kw-btn:disabled { opacity: 0.45; cursor: not-allowed; }
         #deck-metrics-strip .dk-summary-row {
           display: flex;
           justify-content: space-between;
@@ -803,6 +821,7 @@ function pageMount(d, childAnchor = null) {
         <button type="button" class="dk-pill" aria-expanded="false">
           <svg class="dk-svg" data-el="ctxIconSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>
           <span class="dk-val" data-k="pillCtx">--%</span>
+          <span class="dk-kw-dot" data-el="pillKeepWarm" hidden></span>
           <span class="dk-pill-cache" data-el="pillCacheHit" hidden><span data-i18n="cache"></span> <span data-k="pillCacheHitPct"></span></span>
           <span class="dk-speed" data-el="pillSpeed" hidden><span class="dk-speed-dot" aria-hidden="true"></span><span data-generation="speed"></span></span>
         </button>
@@ -812,6 +831,7 @@ function pageMount(d, childAnchor = null) {
             <div class="dk-cache-left"><span data-i18n="cache">Cache</span><span class="dk-cache-pct" data-k="valCacheHit" data-el="valCacheHitEl">0%</span><span class="dk-dot" data-el="dotCached" style="display:inline-flex;align-items:center;justify-content:center;background:transparent"></span></div>
             <span class="dk-cache-meter" data-el="cacheMeter" hidden><span data-el="cacheMeterFill"></span></span>
             <div class="dk-cache-k" data-k="valCacheHitK"></div>
+            <button type="button" class="dk-kw-btn" data-el="keepWarmBtn" aria-pressed="false" hidden></button>
           </div>
           <div class="dk-summary-row">
             <div class="dk-used-pct" data-context-tip="overview"><span data-k="usedPctText">0%</span> <span data-i18n="used">used</span></div>
@@ -1051,6 +1071,13 @@ function pageMount(d, childAnchor = null) {
     root._onResize = () => root._scheduleLayout?.();
     window.addEventListener('resize', root._onResize);
     root.querySelector('[data-el="rowCacheHit"]').addEventListener('mouseenter', () => root._refreshCacheTooltip?.());
+    const kwBtn = root.querySelector('[data-el="keepWarmBtn"]');
+    if (kwBtn) {
+      kwBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (root._keepWarmConvId) globalThis.__agyCapsuleDeck?.toggleKeepWarm?.(root._keepWarmConvId);
+      });
+    }
   }
 
   if (sideAnchor) {
@@ -1110,6 +1137,20 @@ function pageMount(d, childAnchor = null) {
     root.querySelector('[data-el="rowCacheHit"]').title = presentation.cacheTooltip(d.cache, labels, Date.now(), d.prefs);
   };
   root._refreshCacheTooltip();
+  root._keepWarmConvId = d.conversationId || '';
+  const kwView = !childAnchor && d.keepWarm ? presentation.keepWarmView(d.keepWarm, labels, now) : null;
+  const kwDot = root.querySelector('[data-el="pillKeepWarm"]');
+  const kwButton = root.querySelector('[data-el="keepWarmBtn"]');
+  if (kwDot) kwDot.hidden = !(kwView?.active);
+  if (kwButton) {
+    kwButton.hidden = !(kwView?.visible);
+    kwButton.disabled = !!kwView?.disabled;
+    kwButton.dataset.active = String(!!kwView?.active);
+    kwButton.setAttribute('aria-pressed', String(!!kwView?.active));
+    const kwText = kwView?.compactButtonText || '';
+    if (kwButton.textContent !== kwText) kwButton.textContent = kwText;
+    kwButton.title = kwView?.titleText || '';
+  }
   presentation.renderGeneration(root.querySelector('.dk-ctx-pop'), d.generation, labels, d.prefs);
   presentation.renderTurnMetrics(root, d.turnMetrics, labels, d.prefs);
   // A child can execute again without changing either the URL or transcript.
@@ -1651,6 +1692,8 @@ function toView(d) {
     requestError: d.requestError || { kind: 'none' },
     cloudPaygo: d.cloudPaygo === true,
     hideQuota: d.hideQuota === true,
+    conversationId: d.conversationId || '',
+    keepWarm: !d.subagent ? (d.keepWarm || null) : null,
     cache: { contextTokens: d.contextTokens, cachedIn: d.cachedIn, lastStepEpochMs: d.lastStepEpochMs || 0 },
     contextData: { contextTokens: d.contextTokens, maxContextTokens: d.maxContextTokens, cachedIn: d.cachedIn, uncachedIn: d.uncachedIn, turn0Tokens: d.turn0Tokens, totalOutputTokens: d.totalOutputTokens, totalThinkingTokens: d.totalThinkingTokens, contextEstimate: d.contextEstimate },
     pillCtx: ctx.usedPct,
@@ -1756,6 +1799,7 @@ function installRuntime(owner, hash) {
   const quotas = createQuotaSnapshot();
   let nextQuotaRead = 0, readingQuota = false;
   let disposed = false;
+  let keepWarmAction = null, keepWarmActionRev = 0;
   const children = new Map();
   const childHosts = new Map();
   const removeChild = (anchor, entry) => {
@@ -1853,9 +1897,20 @@ function installRuntime(owner, hash) {
       }
       let effortSync = null;
       try { effortSync = effortEffects().readPendingPatch(); } catch {}
-      return { owner, hash, path: location.pathname, hasFooter: !!footer, modelConversationId, modelFamilies, effortSync, contextEstimate,
+      return { owner, hash, path: location.pathname, hasFooter: !!footer, modelConversationId, modelFamilies, effortSync, keepWarmAction, contextEstimate,
         ...(opts?.includeQuota && { quotaSnapshot: quotas.read() }),
         conversationId, loadedMain: !!data, hasKnownChildAnchor, subagentIds: [...ids], sideIds, loadedSubagentIds: [...children.keys()] };
+    },
+    toggleKeepWarm(conversationId) {
+      if (disposed) return false;
+      keepWarmAction = { rev: ++keepWarmActionRev, conversationId: conversationId || dataId || '', action: 'toggle' };
+      return true;
+    },
+    ackKeepWarmAction(caller, rev) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      if (keepWarmAction?.rev === rev) keepWarmAction = null;
+      return true;
     },
     ackEffortSync(caller, rev) {
       if (caller < owner) return 'superseded';
@@ -1909,7 +1964,7 @@ export function buildRuntimeBundle(owner = INSTANCE_TS, readBilling) {
   const effortBar = `const EFFORT_BAR_CSS=${JSON.stringify(EFFORT_BAR_CSS)};const AGENT_ENTRY_CSS=${JSON.stringify(AGENT_ENTRY_CSS)};`;
   const source = getPresentationScript() + '\n' + effortBar + '\nconst readBillingMode=' + (readBilling?.toString() || 'null') + ';\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyCapsuleDeck?.owner>INSTANCE_TS)return 'superseded';${source}\nconst {escapeHtml,appearance,cacheView,contextBreakdown,quotaView,quotaStaleNote,makeRingSvg}=globalThis.__agyCapsulePresentation;\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
+  const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyCapsuleDeck?.owner>INSTANCE_TS)return 'superseded';${source}\nconst {escapeHtml,appearance,cacheView,keepWarmView,contextBreakdown,quotaView,quotaStaleNote,makeRingSvg}=globalThis.__agyCapsulePresentation;\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
   return { code, hash };
 }
 
@@ -2109,6 +2164,13 @@ export function startDeckInjector(inspect, options = {}) {
             const acked = await run(`globalThis.__agyCapsuleDeck?.ackEffortSync(${owner},${Number(state.effortSync.rev) || 0})??false`);
             if (acked === 'superseded') return await supersede();
             if (stopped) break;
+          }
+          if (state.keepWarmAction?.conversationId && typeof state.keepWarmAction.rev === 'number') {
+            try { await options.onKeepWarmAction?.(state.keepWarmAction); } catch {}
+            const acked = await run(`globalThis.__agyCapsuleDeck?.ackKeepWarmAction(${owner},${Number(state.keepWarmAction.rev) || 0})??false`);
+            if (acked === 'superseded') return await supersede();
+            if (stopped) break;
+            entry.lastPayload = '';
           }
           const childIds = Array.isArray(state.subagentIds) ? state.subagentIds.filter(id => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) : [];
           if (state.hasFooter !== true && !childIds.length) { noAnchor++; continue; }

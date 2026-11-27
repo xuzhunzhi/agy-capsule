@@ -13,12 +13,13 @@ import { createSqliteSnapshotCache } from './sqlite_cache.mjs';
 import { startLsWatchdog } from './ls_watchdog.mjs';
 import { loopbackFetch } from './loopback_fetch.mjs';
 import { startSelfReloadWatcher } from './reload.mjs';
-import { installAsyncHostRoutes, installEpipeGuard } from './host_bridge.mjs';
+import { installAsyncHostRoutes, installEpipeGuard, runAgentApi } from './host_bridge.mjs';
 import { createCdpNoticeManager } from './cdp_notice.mjs';
 import { createCloudTelemetryStore } from './cloud_telemetry.mjs';
 import { createUsageHistory } from './usage_history.mjs';
 import { CURRENT_VERSION, RELEASES_URL, VERSION_ROUTE, createVersionChecker } from './version_check.mjs';
 import { createPluginUpdater, UPDATE_ROUTE } from './version_update.mjs';
+import { createCacheKeepWarmManager } from './cache_keepwarm.mjs';
 
 const settingsStore = createSettingsStore();
 const checkVersion = createVersionChecker({ getPrefs: () => settingsStore.read() });
@@ -186,19 +187,22 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
   if (!dbPath) {
     const cloudSnapshot = cloudTelemetryStore.read(convId, prefs.showTurnMetrics);
     if (cloudSnapshot) {
-      return {
-        health: null,
-        uiVersion: PANEL_VERSION,
-        ...cloudSnapshot,
-        ...(estimate && { contextEstimate: estimate }),
-        prefs,
-        ...await fetchQuota(),
-      };
+    return {
+      health: null,
+      uiVersion: PANEL_VERSION,
+      ...cloudSnapshot,
+      ...(estimate && { contextEstimate: estimate }),
+      ...(!subagentOnly && { conversationId: convId || '', keepWarm: keepWarmManager.status(convId, cloudSnapshot) }),
+      prefs,
+      ...await fetchQuota(),
+    };
     }
     const empty = await makeEmptyContextResult(conversationDirs.some(dir => statSync(dir, { throwIfNoEntry: false })?.isDirectory()) ? null : { code: 'S3' });
-    return estimate ? { ...empty, contextEstimate: estimate } : empty;
+    const withKeepWarm = !subagentOnly && convId ? { ...empty, conversationId: convId, keepWarm: keepWarmManager.status(convId, null) } : empty;
+    return estimate ? { ...withKeepWarm, contextEstimate: estimate } : withKeepWarm;
   }
-  touchActiveConversation(basename(dbPath, '.db'));
+  const resolvedId = basename(dbPath, '.db');
+  touchActiveConversation(resolvedId);
 
   const snapshot = conversationCache.read(dbPath, prefs.showTurnMetrics);
   // 'side': a full conversation shown in a side chat tab. Render it through the
@@ -209,7 +213,8 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
   const health = conversationCache.health(dbPath);
   if (!snapshot) {
     const empty = await makeEmptyContextResult(health);
-    return estimate ? { ...empty, contextEstimate: estimate } : empty;
+    const withKeepWarm = !subagentOnly ? { ...empty, conversationId: resolvedId, keepWarm: keepWarmManager.status(resolvedId, null) } : empty;
+    return estimate ? { ...withKeepWarm, contextEstimate: estimate } : withKeepWarm;
   }
   // Prefer a newer measured request if SQLite has already caught up, even
   // when the renderer is still holding the preceding compaction update.
@@ -220,6 +225,7 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
     ...snapshot,
     ...(showEstimate && { contextEstimate: estimate }),
     ...(side && { subagent: { model: '', side: true } }),
+    ...(!subagentOnly && !snapshot.subagent && { conversationId: resolvedId, keepWarm: keepWarmManager.status(resolvedId, snapshot) }),
     prefs,
     ...(subagentOnly && !side ? NO_QUOTA : await fetchQuota()),
   };
@@ -227,10 +233,29 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
 
 const conversationCache = createSqliteSnapshotCache(readConversationSnapshot);
 
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
+
+const keepWarmManager = createCacheKeepWarmManager({
+  getPrefs: () => settingsStore.read(),
+  readSnapshot: convId => {
+    const dbPath = resolveConversationDb(convId, false);
+    return dbPath ? conversationCache.read(dbPath, true) : null;
+  },
+  sendMessage: (convId, message) => runAgentApi(['send-message', convId, message]),
+  autoStart: isMain && Boolean(process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_SIDECAR_WEB_PORT),
+});
+
 const usageHistory = createUsageHistory({
   directories: conversationDirs,
   readRequests: readConversationUsage,
   getActiveIds: getActiveConversationIds,
+  includeCost: true,
 });
 
 // Conversations are scanned only while a setting shows their history.
@@ -243,15 +268,7 @@ const UI_HTML = createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
   updateRoute: UPDATE_ROUTE, diagnosticSystem });
 
 const rememberCloudTelemetry = cloudTelemetryStore.set;
-export { inspectConversation, inspectUsage, UI_HTML, parseGenRow, parseUsageRow, readConversationSnapshot, readConversationUsage, rememberCloudTelemetry };
-
-const isMain = (() => {
-  try {
-    return Boolean(process.argv[1]) && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-})();
+export { inspectConversation, inspectUsage, keepWarmManager, UI_HTML, parseGenRow, parseUsageRow, readConversationSnapshot, readConversationUsage, rememberCloudTelemetry };
 
 if (isMain) installEpipeGuard();
 let deckInjector = null;
@@ -275,8 +292,11 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
     // Full View changes the sidecar's conversation; opening a child tab
     // beside its parent does not. Neither should depend on the last CDP footer.
     const conversationId = data?.conversationId ?? app.config?.conversationId ?? '';
+    const result = await readSelectedConversation(conversationId, false, false, deckInjector?.contextEstimate(conversationId));
     return {
-      ...await readSelectedConversation(conversationId, false, false, deckInjector?.contextEstimate(conversationId)),
+      ...result,
+      conversationId,
+      keepWarm: result.keepWarm ?? keepWarmManager.status(conversationId, null),
       deckCdp,
       deckCdpInfo: cdpNotice.info(deckCdp),
       availableModels: deckInjector?.models?.(conversationId) ?? [],
@@ -284,6 +304,15 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
   }, 'POST');
   app.api('/api/usage', (data) => inspectUsage(settingsStore.read(), data?.conversationId ?? app.config?.conversationId ?? ''), 'POST');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
+  app.api('/api/keep-warm', async (data = {}) => {
+    const conversationId = data.conversationId ?? app.config?.conversationId ?? '';
+    const action = data.action || 'toggle';
+    if (action === 'start') return keepWarmManager.start(conversationId);
+    if (action === 'stop') return keepWarmManager.stop(conversationId, 'manual');
+    if (action === 'ping') return keepWarmManager.pingNow(conversationId);
+    if (action === 'status') return keepWarmManager.status(conversationId);
+    return keepWarmManager.toggle(conversationId);
+  }, 'POST');
   app.api(VERSION_ROUTE, data => checkVersion(data?.mode), 'POST');
   app.api(UPDATE_ROUTE, data => updatePlugin(data?.version), 'POST');
   app.api('/api/fix-cdp-shortcut', () => cdpNotice.fixShortcuts(), 'POST');
@@ -299,12 +328,17 @@ if (isMain && (process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_SID
     onCloudTelemetry: rememberCloudTelemetry,
     onStatus: state => cdpNotice.observe(state),
     onEffortSettingsPatch: patch => settingsStore.update(patch),
+    onKeepWarmAction: action => {
+      if (action?.action === 'ping') return keepWarmManager.pingNow(action.conversationId);
+      return keepWarmManager.toggle(action?.conversationId);
+    },
     sideChatEnabled: () => settingsStore.read().showSideChatCapsules === true,
   });
   let stopping = false;
   const shutdown = async (reason) => {
     if (stopping) return;
     stopping = true;
+    keepWarmManager.stopAll();
     stopLsWatchdog();
     stopWatching();
     console.log('[agy-capsule] restarting/stopping:', reason);

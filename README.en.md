@@ -4,6 +4,8 @@
 
 Context usage, multi-model quotas, cache status and generation speed in the Antigravity composer footer. Hover a capsule to see its panel; click it to pin the panel open.
 
+> **Fork notice**: This repository (`xuzhunzhi/agy-capsule`) is forked from [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) and adds two features: **[Cache keep-warm](#context)** and **[Equivalent API cost](#usage-history)**. To install or update from this fork, clone the repo and run `install.bat` / `update.bat` on Windows (or `sh install.sh` / `sh update.sh` on macOS/Linux).
+
 Using the **standalone Antigravity IDE**? Install `agy-capsule-ide` from the IDE's Extensions view, or find it on [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/). See the [IDE extension guide](./ide/README.md) for its composer capsules, installation and supported features. The rest of this page describes the desktop App.
 
 <p align="center">
@@ -32,6 +34,8 @@ Shows context usage, cache hit rate and cache status. The limit is read live for
 ☑ **Show cache hit rate**: Off by default. When enabled, the first capsule shows the cache hit rate next to context usage. The footer omits the rate when no measured data is available or space is tight.
 
 ☑ **Cache expiry alert**: The capsule icon turns yellow at 3 minutes after the last turn and red at 4 by default, meaning the `Cache` has expired. Both thresholds can be customized inline in Settings (up to 998 / 999 minutes). The panel's Cache row updates with it.
+
+☑ **Cache keep-warm**: Manual per-conversation opt-in to keep Prompt Cache warm during short idle breaks or remote sessions. Both the Sidebar Statistics panel and the Composer Context popover show an inline **Keep warm / Warming** button on the right side of the `Cache` row (with a green indicator dot on the context pill while active). Before each ping, it verifies the chat is idle via both local SQLite and Antigravity's `ConversationService`, then sends a minimal keep-alive message in the background through the official bridge without stealing window focus. Settings include inline-labeled inputs with instant hover/focus tooltips for **Interval** (`1–30` min, default `5m`), **Max** consecutive pings (`1–20`, default `3×`, automatically reset when you send a new message), **Min ctx** (`10–1000K`, default `100K`), **Min hit** circuit-breaker rate (`0–95%`, default `50%`), and **Keep-warm prompt** (minimal no-tool message by default). Session state stays in memory only (not persisted across restarts) and auto-stops on max pings, low context, cold cache miss, request error, or send failure/timeout.
 
 ☑ **Context overload alert**: The capsule number turns yellow above 75% and red above 90%.
 
@@ -84,6 +88,8 @@ An optional section at the bottom of the sidebar’s Statistics page.
 ☑ **Token activity**: Shows today's, this week's, this month's and all-time usage, and an activity map of the past year that switches between Daily (one cell per day) and Weekly (one cell per week); a darker cell means more usage. A narrow sidebar keeps only the most recent weeks. Point at a summary total or a cell to see its request count and the split across uncached input, cache reads, cache writes and output.
 
 ☑ **Usage by model**: Stacked bars that split usage by model family, by Day (14 days a page), Week (12 weeks) or Month (12 months); ‹ › page back to earlier periods. Below the bars, each model family on the page is listed with its tokens and share; effort-tier suffixes are grouped under their model family by default, and pointing at a model shows its four-part token breakdown plus per-tier usage.
+
+☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini 4 (Hydrogen, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
 
 ## Language and appearance
 
@@ -165,6 +171,8 @@ Please install agy-capsule for me following https://github.com/Lumidarin/agy-cap
 - **Cache expiry alerts are only a guide**: the cache state (yellow at 3 minutes, expired at 4 by default; configurable in Settings) is estimated locally from the time since the last turn; actual cache hits depend on the server.
 - **First-token wait alert** combines reported request TTFT with local step timing. The live estimate may start when processing the message begins or after a previous step finishes; it does not use the time the message was queued. The cause is unknown. The count resets when processing the next message begins.
 - **Usage history** adds up the uncached input, cache reads, cache writes and output that each model request recorded in the current product folder's local conversation databases. Totals include cache reads (which usually dominate long conversations and do not convert directly to quota consumption) and are not a bill. Only conversations in the current product folder are counted; deleted conversations are excluded (so all-time totals drop if chats are removed), and a response stored in more than one conversation file counts once. Days follow the local time zone and weeks start on Monday. Point at a summary total or activity cell to see the four-part breakdown. Conversations are read incrementally only while at least one usage option is on and the sidebar statistics are open: idle closed databases without a non-empty `-wal` are opened with `immutable=1` to avoid leaving stray `-wal`/`-shm` files, while active or recently modified databases use plain read-only with before/after `.db`/`-wal` fingerprint verification (discarding torn mid-read writes for the next scan). Totals stay in memory and are neither written to disk nor sent anywhere. Usage by model prefers `model_display_name`, falling back to `response_model` (or "Unknown model"), and merges effort-tier suffixes into their model family by default (tier splits appear in the hover tooltip); with more than 6 model families, those with the least all-time usage are combined as "Other models".
+- **Cache keep-warm**: Per-conversation keep-warm state lives in sidecar memory only and is not persisted across restarts; each ping sends a background message that still consumes tokens/quota and stops automatically if hit rate drops below threshold or the consecutive ping limit is reached.
+- **Equivalent API cost**: Estimated per request from public USD list prices (accounting for `>200K` prompt tiering and intro-pricing end dates) as a reference scale of token consumption; it is not a subscription or cloud billing statement.
 
 <details>
 <summary>Details</summary>

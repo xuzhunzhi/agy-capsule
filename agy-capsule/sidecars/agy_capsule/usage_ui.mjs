@@ -13,6 +13,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       usageLoading: 'Reading local conversations…', usageEmpty: 'No usage recorded yet.', usageUnread: '{n} conversation file(s) could not be read.',
       usageByModel: 'Usage by model', usageDay: 'Day', usageWeek: 'Week', usageMonth: 'Month', usageOlder: 'Older', usageNewer: 'Newer',
       usageUnknownModel: 'Unknown model', usageOtherModels: 'Other models', usageDefaultTier: 'Default', usageNoneInRange: 'No usage in this period.',
+      usageEstCost: 'Est. API cost', usageUnpriced: '{n} unpriced', usageCostNote: 'Estimated from public API rates (not a bill).',
     },
     'zh-CN': {
       usageActivity: 'Token 活动',
@@ -25,6 +26,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       usageLoading: '正在读取本机对话…', usageEmpty: '暂无用量记录。', usageUnread: '{n} 个对话文件未能读取。',
       usageByModel: '按模型统计', usageDay: '日', usageWeek: '周', usageMonth: '月', usageOlder: '更早', usageNewer: '更晚',
       usageUnknownModel: '未知模型', usageOtherModels: '其他模型', usageDefaultTier: '默认', usageNoneInRange: '这段时间没有用量。',
+      usageEstCost: '等效 API 估算', usageUnpriced: '{n} 次未定价', usageCostNote: '按公开 API 价格估算（仅供对照，非实际账单）。',
     },
     'zh-TW': {
       usageActivity: 'Token 活動',
@@ -37,6 +39,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       usageLoading: '正在讀取本機對話…', usageEmpty: '尚無用量記錄。', usageUnread: '{n} 個對話檔案未能讀取。',
       usageByModel: '按模型統計', usageDay: '日', usageWeek: '週', usageMonth: '月', usageOlder: '更早', usageNewer: '更晚',
       usageUnknownModel: '未知模型', usageOtherModels: '其他模型', usageDefaultTier: '預設', usageNoneInRange: '這段時間沒有用量。',
+      usageEstCost: '等效 API 估算', usageUnpriced: '{n} 次未定價', usageCostNote: '依公開 API 價格估算（僅供對照，非實際帳單）。',
     },
   };
   const WEEKS = 53;
@@ -60,6 +63,36 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     target.requests += source.requests || 0;
     for (const key of COUNTERS) target[key] += source[key] || 0;
   };
+  const emptyCost = () => ({ usd: 0, uncachedUsd: 0, cacheReadUsd: 0, cacheWriteUsd: 0, outputUsd: 0, priced: 0, unpriced: 0 });
+  const addCost = (target, source) => {
+    if (!source) return target;
+    target.usd += source.usd || 0;
+    target.uncachedUsd += source.uncachedUsd || 0;
+    target.cacheReadUsd += source.cacheReadUsd || 0;
+    target.cacheWriteUsd += source.cacheWriteUsd || 0;
+    target.outputUsd += source.outputUsd || 0;
+    target.priced += source.priced || 0;
+    target.unpriced += source.unpriced || 0;
+    return target;
+  };
+  const formatUsd = amount => {
+    const value = Number(amount || 0);
+    if (!Number.isFinite(value) || value <= 0) return '$0.00';
+    if (value < 0.005) return '<$0.01';
+    if (value >= 1000) return '$' + Math.round(value).toLocaleString('en-US');
+    if (value >= 100) return '$' + value.toFixed(1);
+    return '$' + value.toFixed(2);
+  };
+  const costBadge = cost => (!cost || (!cost.priced && !cost.unpriced) ? '' : !cost.priced && cost.unpriced ? '—' : '≈' + formatUsd(cost.usd));
+  const costLine = (cost, t) => {
+    if (!cost || (!cost.priced && !cost.unpriced)) return '';
+    const head = `${t.usageEstCost}: ${cost.priced ? '≈' + formatUsd(cost.usd) : '—'}`;
+    const parts = cost.priced
+      ? `${t.usageUncached} ${formatUsd(cost.uncachedUsd)} · ${t.usageCacheRead} ${formatUsd(cost.cacheReadUsd)} · ${t.usageCacheWrite} ${formatUsd(cost.cacheWriteUsd)} · ${t.usageOutput} ${formatUsd(cost.outputUsd)}`
+      : '';
+    const unpriced = cost.unpriced > 0 ? t.usageUnpriced.replace('{n}', exact(cost.unpriced)) : '';
+    return [head, parts, unpriced].filter(Boolean).join(' · ');
+  };
   const tokensOf = (bucket = {}) => (bucket.uncached || 0) + (bucket.cacheRead || 0) + (bucket.cacheWrite || 0) + (bucket.output || 0);
   const exact = value => Number(value || 0).toLocaleString('en-US');
   const requestsText = (count, t) => t.usageRequests.replace('{n}', exact(count));
@@ -69,15 +102,20 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     const week = weekStart(today);
     const month = today.slice(0, 7);
     const parts = { today: emptyParts(), week: emptyParts(), month: emptyParts(), all: emptyParts() };
-    if (data.undated) addParts(parts.all, data.undated);
+    const costs = { today: emptyCost(), week: emptyCost(), month: emptyCost(), all: emptyCost() };
+    if (data.undated) {
+      addParts(parts.all, data.undated);
+      addCost(costs.all, data.undated.cost);
+    }
     let since = '';
     for (const day of data.days || []) {
       addParts(parts.all, day);
+      addCost(costs.all, day.cost);
       since ||= day.date;
       if (day.date > today) continue;
-      if (day.date === today) addParts(parts.today, day);
-      if (day.date >= week) addParts(parts.week, day);
-      if (day.date.slice(0, 7) === month) addParts(parts.month, day);
+      if (day.date === today) { addParts(parts.today, day); addCost(costs.today, day.cost); }
+      if (day.date >= week) { addParts(parts.week, day); addCost(costs.week, day.cost); }
+      if (day.date.slice(0, 7) === month) { addParts(parts.month, day); addCost(costs.month, day.cost); }
     }
     return {
       today: tokensOf(parts.today),
@@ -87,6 +125,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       requests: parts.all.requests,
       since,
       parts,
+      costs,
     };
   }
   // Four steps on a square-root scale, so that one heavy day does not flatten all the others.
@@ -110,15 +149,18 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
           cacheRead: day?.cacheRead || 0,
           cacheWrite: day?.cacheWrite || 0,
           output: day?.output || 0,
+          cost: addCost(emptyCost(), day?.cost),
           future: date > today,
         };
       });
       const sum = key => days.reduce((total, day) => total + day[key], 0);
+      const sumCost = () => days.reduce((acc, day) => addCost(acc, day.cost), emptyCost());
       const cells = scale === 'week'
         ? [{
           from, to: addDays(from, 6),
           tokens: sum('tokens'), requests: sum('requests'),
           uncached: sum('uncached'), cacheRead: sum('cacheRead'), cacheWrite: sum('cacheWrite'), output: sum('output'),
+          cost: sumCost(),
           future: false,
         }]
         : days;
@@ -129,7 +171,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     for (const column of columns) for (const cell of column.cells) cell.level = heatLevel(cell.tokens, max);
     return { scale: scale === 'week' ? 'week' : 'day', columns };
   }
-  function activityHtml(data, { today = localDay(), scale = 'day', language = 'en' } = {}) {
+  function activityHtml(data, { today = localDay(), scale = 'day', language = 'en', showCost = false } = {}) {
     const t = dictionaries[language] || dictionaries.en;
     const head = `<div class="usage-head"><span class="usage-title" title="${escapeHtml(t.usageScopeTip)}">${escapeHtml(t.usageActivity)}</span><span class="usage-seg" role="group">`
       + [['day', t.usageDaily], ['week', t.usageWeekly]].map(([value, label]) => `<button type="button" data-usage-scale="${value}" aria-pressed="${value === scale}">${escapeHtml(label)}</button>`).join('')
@@ -141,23 +183,36 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     if (!totals.requests) return head + `<div class="usage-note">${escapeHtml(t.usageEmpty)}</div>` + unread;
     const view = activityView(data, { today, scale });
     const monthName = new Intl.DateTimeFormat(language, { month: 'short', timeZone: 'UTC' });
-    const totalTip = (value, part, extra = '') => {
+    const totalTip = (value, part, cost, extra = '') => {
       const lines = value > 0
         ? [`${exact(value)} tokens · ${requestsText(part.requests, t)}`, breakdownLine(part, t)]
         : ['0 tokens'];
+      if (showCost && value > 0) {
+        const cl = costLine(cost, t);
+        if (cl) lines.push(cl, t.usageCostNote);
+      }
       if (extra) lines.push(extra);
       return lines.join('\n');
     };
-    const total = (key, value, part, extra = '') => `<div class="usage-total" title="${escapeHtml(totalTip(value, part, extra))}"><span>${escapeHtml(t[key])}</span><b>${formatTokens(value)}</b></div>`;
+    const total = (key, value, part, cost, extra = '') => {
+      const badge = showCost ? costBadge(cost) : '';
+      return `<div class="usage-total" title="${escapeHtml(totalTip(value, part, cost, extra))}"><span>${escapeHtml(t[key])}</span><b>${formatTokens(value)}</b>${badge ? `<small class="usage-cost">${escapeHtml(badge)}</small>` : ''}</div>`;
+    };
     const span = item => (item.from === item.to ? item.from : `${item.from} – ${item.to}`);
-    const cellTip = item => (item.tokens
-      ? `${span(item)} · ${exact(item.tokens)} tokens · ${requestsText(item.requests, t)}\n${breakdownLine(item, t)}`
-      : span(item));
+    const cellTip = item => {
+      if (!item.tokens) return span(item);
+      const lines = [`${span(item)} · ${exact(item.tokens)} tokens · ${requestsText(item.requests, t)}`, breakdownLine(item, t)];
+      if (showCost) {
+        const cl = costLine(item.cost, t);
+        if (cl) lines.push(cl);
+      }
+      return lines.join('\n');
+    };
     const cell = item => (item.future ? '<i class="usage-cell" data-future></i>'
       : `<i class="usage-cell" data-level="${item.level}" title="${escapeHtml(cellTip(item))}"></i>`);
     const since = [totals.since && t.usageSince.replace('{date}', totals.since), requestsText(totals.requests, t)].filter(Boolean).join(' · ');
     return head
-      + `<div class="usage-totals">${total('usageToday', totals.today, totals.parts.today)}${total('usageThisWeek', totals.week, totals.parts.week)}${total('usageThisMonth', totals.month, totals.parts.month)}${total('usageAllTime', totals.all, totals.parts.all, t.usageAllTimeNote)}</div>`
+      + `<div class="usage-totals">${total('usageToday', totals.today, totals.parts.today, totals.costs.today)}${total('usageThisWeek', totals.week, totals.parts.week, totals.costs.week)}${total('usageThisMonth', totals.month, totals.parts.month, totals.costs.month)}${total('usageAllTime', totals.all, totals.parts.all, totals.costs.all, t.usageAllTimeNote)}</div>`
       + `<div class="usage-heat" data-scale="${view.scale}" role="img" aria-label="${escapeHtml(t.usageActivity)}">`
       + view.columns.map(column => `<div class="usage-heat-col">${column.month ? `<span class="usage-heat-month">${escapeHtml(monthName.format(toDate(column.month + '-01')))}</span>` : ''}${column.cells.map(cell).join('')}</div>`).join('')
       + '</div>'
@@ -248,12 +303,14 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
         name: key === null ? null : (key === undefined ? undefined : familyLabel.get(key)?.name ?? ''),
         color,
         ...emptyParts(),
+        cost: emptyCost(),
         tiersMap: new Map(),
         familiesMap: new Map(),
       };
     });
-    const bars = usagePeriods(today, unit, Math.min(0, shift)).map(span => ({ ...span, tokens: 0, requests: 0, parts: series.map(() => 0) }));
+    const bars = usagePeriods(today, unit, Math.min(0, shift)).map(span => ({ ...span, tokens: 0, requests: 0, cost: emptyCost(), parts: series.map(() => 0) }));
     const pageParts = emptyParts();
+    const pageCost = emptyCost();
     for (const day of days) {
       const bar = bars.find(span => span.from <= day.date && day.date <= span.to);
       if (!bar) continue;
@@ -264,16 +321,21 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
         bar.parts[slot] += tokens;
         bar.tokens += tokens;
         bar.requests += model.requests || 0;
+        addCost(bar.cost, model.cost);
         addParts(pageParts, model);
+        addCost(pageCost, model.cost);
         const entry = series[slot];
         addParts(entry, model);
+        addCost(entry.cost, model.cost);
         if (slot < PALETTE.length) {
-          const tierBucket = entry.tiersMap.get(parsed.tier) ?? entry.tiersMap.set(parsed.tier, emptyParts()).get(parsed.tier);
+          const tierBucket = entry.tiersMap.get(parsed.tier) ?? entry.tiersMap.set(parsed.tier, { ...emptyParts(), cost: emptyCost() }).get(parsed.tier);
           addParts(tierBucket, model);
+          addCost(tierBucket.cost, model.cost);
         } else {
           const famName = familyLabel.get(parsed.key)?.name ?? '';
-          const famBucket = entry.familiesMap.get(parsed.key) ?? entry.familiesMap.set(parsed.key, { name: famName, ...emptyParts() }).get(parsed.key);
+          const famBucket = entry.familiesMap.get(parsed.key) ?? entry.familiesMap.set(parsed.key, { name: famName, ...emptyParts(), cost: emptyCost() }).get(parsed.key);
           addParts(famBucket, model);
+          addCost(famBucket.cost, model.cost);
         }
       }
     }
@@ -289,6 +351,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       return {
         key: entry.key, name: entry.name, color: entry.color,
         requests: entry.requests, uncached: entry.uncached, cacheRead: entry.cacheRead, cacheWrite: entry.cacheWrite, output: entry.output,
+        cost: entry.cost,
         tokens: tokensOf(entry),
         tiers,
         families,
@@ -304,6 +367,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       tokens: tokensOf(pageParts),
       requests: pageParts.requests,
       parts: pageParts,
+      cost: pageCost,
       models: finalized
         .filter(entry => entry.tokens > 0)
         .sort((a, b) => (a.name === null) - (b.name === null) || b.tokens - a.tokens),
@@ -312,7 +376,7 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
       newer: shift < 0,
     };
   }
-  function modelsHtml(data, { today = localDay(), period = 'day', shift = 0, language = 'en', showUnread = true } = {}) {
+  function modelsHtml(data, { today = localDay(), period = 'day', shift = 0, language = 'en', showUnread = true, showCost = false } = {}) {
     const unit = SPANS[period] ? period : 'day';
     const t = dictionaries[language] || dictionaries.en;
     const head = `<div class="usage-head"><span class="usage-title" title="${escapeHtml(t.usageScopeTip)}">${escapeHtml(t.usageByModel)}</span><span class="usage-seg" role="group">`
@@ -329,7 +393,9 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     const stride = unit === 'week' ? 2 : 1;
     const bar = (item, index) => {
       const weight = view.max > 0 ? Math.round(item.tokens / view.max * 1000) : 0;
-      const lines = item.tokens ? [`${item.name} · ${exact(item.tokens)} tokens · ${requestsText(item.requests, t)}`, ...item.parts.map((tokens, slot) => (tokens ? `${nameOf(view.series[slot])}: ${exact(tokens)}` : '')).filter(Boolean)] : [item.name];
+      const barBadge = showCost ? costBadge(item.cost) : '';
+      const headLine = `${item.name} · ${exact(item.tokens)} tokens${barBadge ? ' · ' + barBadge : ''} · ${requestsText(item.requests, t)}`;
+      const lines = item.tokens ? [headLine, ...item.parts.map((tokens, slot) => (tokens ? `${nameOf(view.series[slot])}: ${exact(tokens)}` : '')).filter(Boolean)] : [item.name];
       return `<div class="usage-bar" title="${escapeHtml(lines.join('\n'))}"><span style="flex:${1000 - weight} 0 0"></span>`
         + (item.tokens ? `<span class="usage-bar-stack" style="flex:${weight} 0 0">${item.parts.map((tokens, slot) => (tokens ? `<i style="flex:${Math.max(1, Math.round(tokens / item.tokens * 1000))} 0 0;background:${view.series[slot].color}"></i>` : '')).join('')}</span>` : '')
         + ((view.bars.length - 1 - index) % stride === 0 ? `<span class="usage-bar-x">${escapeHtml(item.label)}</span>` : '')
@@ -337,28 +403,46 @@ export function createUsagePresentation(formatTokens, escapeHtml) {
     };
     const rowTip = entry => {
       const lines = [`${breakdownLine(entry, t)} · ${requestsText(entry.requests, t)}`];
+      if (showCost) {
+        const cl = costLine(entry.cost, t);
+        if (cl) lines.push(cl);
+      }
       if (entry.name === null && entry.families.length) {
         for (const fam of entry.families) {
           const pct = Math.round(fam.tokens / entry.tokens * 100);
-          lines.push(`${fam.name || t.usageUnknownModel}: ${exact(fam.tokens)} (${pct}%) · ${requestsText(fam.requests, t)}`);
+          const badge = showCost ? costBadge(fam.cost) : '';
+          lines.push(`${fam.name || t.usageUnknownModel}: ${exact(fam.tokens)} (${pct}%)${badge ? ' · ' + badge : ''} · ${requestsText(fam.requests, t)}`);
         }
       } else if (entry.tiers.some(item => item.tier)) {
         for (const item of entry.tiers) {
           const pct = Math.round(item.tokens / entry.tokens * 100);
-          lines.push(`${item.tier || t.usageDefaultTier}: ${exact(item.tokens)} (${pct}%) · ${requestsText(item.requests, t)}`);
+          const badge = showCost ? costBadge(item.cost) : '';
+          lines.push(`${item.tier || t.usageDefaultTier}: ${exact(item.tokens)} (${pct}%)${badge ? ' · ' + badge : ''} · ${requestsText(item.requests, t)}`);
         }
       }
+      if (showCost && entry.cost?.priced > 0) lines.push(t.usageCostNote);
       return lines.join('\n');
     };
-    const row = entry => `<div class="usage-model" title="${escapeHtml(rowTip(entry))}">`
-      + `<span class="usage-dot" style="background:${entry.color}"></span><span class="usage-model-name">${escapeHtml(nameOf(entry))}</span>`
-      + `<span class="usage-model-share">${Math.round(entry.tokens / view.tokens * 100)}%</span><span class="usage-model-tokens">${formatTokens(entry.tokens)}</span></div>`;
-    const totalTip = view.tokens > 0
-      ? `${exact(view.tokens)} tokens · ${requestsText(view.requests, t)}\n${breakdownLine(view.parts, t)}`
-      : '0 tokens';
+    const row = entry => {
+      const badge = showCost ? costBadge(entry.cost) : '';
+      return `<div class="usage-model${showCost ? ' has-cost' : ''}" title="${escapeHtml(rowTip(entry))}">`
+        + `<span class="usage-dot" style="background:${entry.color}"></span><span class="usage-model-name">${escapeHtml(nameOf(entry))}</span>`
+        + `<span class="usage-model-share">${Math.round(entry.tokens / view.tokens * 100)}%</span><span class="usage-model-tokens">${formatTokens(entry.tokens)}</span>`
+        + (showCost ? `<span class="usage-model-cost">${escapeHtml(badge || '—')}</span>` : '')
+        + '</div>';
+    };
+    const totalBadge = showCost ? costBadge(view.cost) : '';
+    const totalTipLines = view.tokens > 0
+      ? [`${exact(view.tokens)} tokens · ${requestsText(view.requests, t)}`, breakdownLine(view.parts, t)]
+      : ['0 tokens'];
+    if (showCost && view.tokens > 0) {
+      const cl = costLine(view.cost, t);
+      if (cl) totalTipLines.push(cl, t.usageCostNote);
+    }
+    const totalTip = totalTipLines.join('\n');
     return head
       + `<div class="usage-nav">${step(-1, t.usageOlder, view.older)}<span class="usage-range" title="${escapeHtml(view.range)}">${escapeHtml(view.range)}</span>${step(1, t.usageNewer, view.newer)}`
-      + `<span class="usage-nav-total" title="${escapeHtml(totalTip)}">${formatTokens(view.tokens)} · ${escapeHtml(requestsText(view.requests, t))}</span></div>`
+      + `<span class="usage-nav-total" title="${escapeHtml(totalTip)}">${formatTokens(view.tokens)}${totalBadge ? ` · ${escapeHtml(totalBadge)}` : ''} · ${escapeHtml(requestsText(view.requests, t))}</span></div>`
       + `<div class="usage-bars" role="img" aria-label="${escapeHtml(t.usageByModel)}">${view.bars.map(bar).join('')}</div>`
       + (view.models.length ? `<div class="usage-models">${view.models.map(row).join('')}</div>` : note(t.usageNoneInRange))
       + unread;
