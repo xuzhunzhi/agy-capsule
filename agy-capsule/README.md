@@ -2,6 +2,8 @@
 
 Real-time context window usage, multi-model quota, cache status, generation speed, and turn telemetry plugin for Antigravity.
 
+> Fork of [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) adding per-chat Cache Keep-Warm and Equivalent API Cost estimation.
+
 ## Composer Footer & Popovers
 
 Injects a shadow-DOM metrics strip into the Antigravity composer footer via the local DevTools (CDP) endpoint:

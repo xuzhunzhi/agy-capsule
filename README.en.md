@@ -6,7 +6,7 @@ Context usage, multi-model quotas, cache status and generation speed in the Anti
 
 > **Fork notice**: This repository (`xuzhunzhi/agy-capsule`) is forked from [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) and adds two features: **[Cache keep-warm](#context)** and **[Equivalent API cost](#usage-history)**. To install from this fork, clone the repo and run `install.bat` on Windows (or `sh install.sh` on macOS/Linux). **Note: Built-in update checks and one-click updates are temporarily disabled in this fork, and the update flow (`update.bat` / `update.sh` and built-in updating) has not been tested yet.**
 
-Using the **standalone Antigravity IDE**? Install `agy-capsule-ide` from the IDE's Extensions view, or find it on [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/). See the [IDE extension guide](./ide/README.md) for its composer capsules, installation and supported features. The rest of this page describes the desktop App.
+Using the **standalone Antigravity IDE**? Install the upstream `agy-capsule-ide` extension from the IDE's Extensions view, or find it on [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/) (note: the upstream IDE extension does not include this fork's Cache keep-warm or Equivalent API cost features). See the [IDE extension guide](./ide/README.md) for its composer capsules, installation and supported features. The rest of this page describes the desktop App.
 
 <p align="center">
   <img src="assets/readme/hero.gif" width="100%" alt="Hovering the context, quota and request-failure capsules in turn to open their panels" />
@@ -116,15 +116,13 @@ To translate Antigravity itself, choose one of these third-party patches. Each w
 - **Recommended**: [Antigravity-Chinese-Localization v2.34.0](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/releases/tag/v2.34.0).
 - **Also tested and compatible**: [antigravity2-cn (commit `f7a0c4e`)](https://github.com/qqxpee/antigravity2-cn/tree/f7a0c4ebe088917bdc5121ac9b3bbad1c89b6059).
 
-If you run into a compatibility issue, please [report it on GitHub](https://github.com/Lumidarin/agy-capsule/issues). Include your Antigravity, agy-capsule, and localization patch versions, and where the problem appears so we can reproduce and follow up.
+If you run into a compatibility issue, please [report it on GitHub](https://github.com/xuzhunzhi/agy-capsule/issues). Include your Antigravity, agy-capsule, and localization patch versions, and where the problem appears so we can reproduce and follow up.
 
 ## Settings
 
 Open **… → Extensions → agy-capsule** from the conversation header, then use the Statistics, Settings, and Models tabs at the top.
 
-The **Settings** tab shows the installed version, an **Update alerts** switch (on by default), and a **Check updates** button. Turning alerts off stops background checks but leaves manual checks available. When a new release is available, the card shows the installed and new versions. Click **Update** to download, verify, and reload the plugin without restarting Antigravity or losing your settings. Click **Release notes** to open the GitHub release, or × to dismiss. If an update fails, the card shows why and offers **Retry**, **Manual update**, and **Copy diagnostics**. Use **Copy AI prompt** to send the update steps and diagnostics to an AI assistant.
-
-> **Updates temporarily disabled**: In this fork, built-in **Update alerts**, **Check updates**, and one-click **Update** are temporarily disabled (untested, and disabled to prevent upstream releases from overwriting fork changes). Sync manually from this repository when needed.
+The top of the **Settings** tab shows the installed version alongside an **Updates disabled** badge. **In this fork, built-in Update alerts, Check updates, and one-click Update are temporarily disabled** — both because the update flow has not been tested yet and to avoid upstream releases overwriting fork changes. Sync manually from `xuzhunzhi/agy-capsule` when needed.
 
 Preferences live in <code>~/.gemini/config/agy-capsule/settings.json</code> (<code>%USERPROFILE%\.gemini\config\agy-capsule\settings.json</code> on Windows). Updates and uninstalls keep them; options missing from older files fall back to defaults.
 
@@ -137,7 +135,7 @@ Follow the [Windows installation guide](./docs/windows-install.md#english). It c
 To have an AI install it, send this to Antigravity:
 
 ```text
-Please install agy-capsule for me following https://github.com/Lumidarin/agy-capsule/blob/main/docs/windows-install.md
+Please install agy-capsule for me following https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/windows-install.md
 ```
 
 ### macOS
@@ -147,7 +145,7 @@ Follow the [macOS installation guide](./docs/macos-install.md#english). It cover
 If you don't use Terminal, send this to Antigravity and let it install for you:
 
 ```text
-Please install agy-capsule for me following https://github.com/Lumidarin/agy-capsule/blob/main/docs/macos-install.md
+Please install agy-capsule for me following https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/macos-install.md
 ```
 
 ### Linux
@@ -157,7 +155,7 @@ Follow the [Linux installation guide](./docs/linux-install.md#english). It cover
 To have an AI install it, send this to Antigravity:
 
 ```text
-Please install agy-capsule for me following https://github.com/Lumidarin/agy-capsule/blob/main/docs/linux-install.md
+Please install agy-capsule for me following https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/linux-install.md
 ```
 
 ### FAQ
@@ -206,7 +204,7 @@ Browser regression tests are optional. With Playwright and Chromium installed, r
 
 - **Subagent conversations**: Subagent conversations include all footer capsule features except quota (with a read-only model badge, and turn metrics counted per latest execution). Each capsule stays hidden when its own data is unavailable; it never substitutes data from the parent conversation.
 - **Cloud projects**: Cloud project conversations already show the footer capsules (context, speed, latest request, etc.), though the Antigravity host does not yet expose the plugin sidebar in cloud windows. Settings are shared with local windows and can be adjusted from any local project's sidebar.
-- **Antigravity CLI (`agy`)**: If you also use `agy` in the terminal, check out the companion project **[agy-capsule-cli](https://github.com/Lumidarin/agy-capsule-cli)** — a customizable statusline for Antigravity CLI with per-item toggles, custom colors, and an [online configurator](https://lumidarin.github.io/agy-capsule-cli/).
+- **Antigravity CLI (`agy`)**: If you also use `agy` in the terminal, check out the upstream author's companion project **[agy-capsule-cli](https://github.com/Lumidarin/agy-capsule-cli)** — a customizable statusline for Antigravity CLI with per-item toggles, custom colors, and an [online configurator](https://lumidarin.github.io/agy-capsule-cli/).
 
 ## Next stops
 
@@ -220,11 +218,12 @@ Issues and pull requests are welcome. See the [contribution guide](./CONTRIBUTIN
 
 ## Notices
 
-1. **Inspired by @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**: Thanks for the ideas behind multilingual support, parts of the panel design, click-to-pin, active-model highlighting, generation metrics and speed effects, consistent `K` / `M` token formatting, cache and quota tooltips, context overload alerts, request error classification, and hiding absent quota windows. This version also drew on style isolation, SQLite read caching, incremental CDP updates, installation and maintenance, and Sidecar auto-reload, reimplemented to fit this project. It does not include seven-category context estimates or attachment scanning. Separate settings and display languages, independent appearance controls, the request failure capsule, the new footer's collapse order, turn metrics, and Sidebar interactions were designed separately for this release.
-2. **Inspired by @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**: Thanks for reporting quota panel overflow with page-translation extensions and proposing shared column alignment with widths that adapt to longer translations. This version uses a different grid across quota groups and marks percentages and countdowns as not translatable. Chinese countdowns are still available in Settings.
-3. **Inspired by [antigravity-Codex-Claude-effort-slider](https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider)**: Thanks for the approach of reading host model options from the Antigravity model button's React fiber tree and submitting a model + effort pair in one step. Reimplemented here on top of agy-capsule's CDP injector with Antigravity 2.33 and new-conversation support, hover effort submenus, effort inheritance, and customizable model visibility.
+1. **Forked from [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) (MIT)**: This fork (`xuzhunzhi/agy-capsule`) is built on upstream `v1.5.2`, keeping the original architecture, UI, and license while adding Cache keep-warm and Equivalent API cost estimation.
+2. **Inspired by @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**: Thanks for the ideas behind multilingual support, parts of the panel design, click-to-pin, active-model highlighting, generation metrics and speed effects, consistent `K` / `M` token formatting, cache and quota tooltips, context overload alerts, request error classification, and hiding absent quota windows. This version also drew on style isolation, SQLite read caching, incremental CDP updates, installation and maintenance, and Sidecar auto-reload, reimplemented to fit this project. It does not include seven-category context estimates or attachment scanning. Separate settings and display languages, independent appearance controls, the request failure capsule, the new footer's collapse order, turn metrics, and Sidebar interactions were designed separately for this release.
+3. **Inspired by @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**: Thanks for reporting quota panel overflow with page-translation extensions and proposing shared column alignment with widths that adapt to longer translations. This version uses a different grid across quota groups and marks percentages and countdowns as not translatable. Chinese countdowns are still available in Settings.
+4. **Inspired by [antigravity-Codex-Claude-effort-slider](https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider)**: Thanks for the approach of reading host model options from the Antigravity model button's React fiber tree and submitting a model + effort pair in one step. Reimplemented here on top of agy-capsule's CDP injector with Antigravity 2.33 and new-conversation support, hover effort submenus, effort inheritance, and customizable model visibility.
    The optional effort bar incorporates the original starfield, dot matrix, and slider motion with the author's permission. Model selection still uses agy-capsule's integration. See the [third-party license](agy-capsule/THIRD-PARTY-NOTICES.md).
-4. **Inspired by [wycocoyu/agy-context-dashboard](https://github.com/wycocoyu/agy-context-dashboard) (MIT)**: The daily / weekly activity map and usage-by-model bars of the usage history follow the idea of that project's usage window, reimplemented to fit this project: it reads the local conversation databases directly, without calling the local API or keeping a ledger of its own.
+5. **Inspired by [wycocoyu/agy-context-dashboard](https://github.com/wycocoyu/agy-context-dashboard) (MIT)**: The daily / weekly activity map and usage-by-model bars of the usage history follow the idea of that project's usage window, reimplemented to fit this project: it reads the local conversation databases directly, without calling the local API or keeping a ledger of its own.
 
 ## License
 

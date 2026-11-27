@@ -6,7 +6,7 @@
 
 > **Fork 说明**：本仓库（`xuzhunzhi/agy-capsule`）基于 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) 分支维护，额外新增了两项实用功能：**[缓存保温](#上下文)** 与 **[等效 API 价格](#用量统计)**。如需使用本分支版本，可克隆本仓库后在根目录运行 `install.bat`（macOS / Linux 为 `sh install.sh`）。**注意：本 Fork 已暂时禁用内置检查更新与一键更新功能，且尚未测试更新功能（包括 `update.bat` / `update.sh` 及内置更新）是否可用。**
 
-使用的是 **Antigravity IDE 独立编辑器**？可直接在 IDE 的扩展面板搜索 `agy-capsule-ide` 安装，或到 [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/) 查看。详见 [IDE 版安装与功能](./ide/README.md)，以及 [App 与 IDE 的差异](./docs/ide-preview.md)。下文介绍桌面 App 版。
+使用的是 **Antigravity IDE 独立编辑器**？可直接在 IDE 的扩展面板搜索 `agy-capsule-ide` 安装上游原版，或到 [Open VSX](https://open-vsx.org/extension/lumidarin/agy-capsule-ide/) 查看（注：上游 IDE 扩展暂不包含本 Fork 新增的「缓存保温」与「等效 API 价格」功能）。详见 [IDE 版安装与功能](./ide/README.md)，以及 [App 与 IDE 的差异](./docs/ide-preview.md)。下文介绍桌面 App 版。
 
 <p align="center">
   <img src="assets/readme/hero.gif" width="100%" alt="依次悬停上下文、配额和请求失败胶囊（无鼠标），弹出对应面板" />
@@ -116,15 +116,13 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 - **优先推荐**：[Antigravity-Chinese-Localization v2.34.0](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/releases/tag/v2.34.0)。
 - **也已实测兼容**：[antigravity2-cn（提交 `f7a0c4e`）](https://github.com/qqxpee/antigravity2-cn/tree/f7a0c4ebe088917bdc5121ac9b3bbad1c89b6059)。
 
-遇到共装问题，欢迎到 [GitHub Issues](https://github.com/Lumidarin/agy-capsule/issues) 反馈。请附上 Antigravity、agy-capsule 和汉化补丁的版本，以及出问题的位置，方便我们复现并跟进适配。
+遇到共装问题，欢迎到 [GitHub Issues](https://github.com/xuzhunzhi/agy-capsule/issues) 反馈。请附上 Antigravity、agy-capsule 和汉化补丁的版本，以及出问题的位置，方便我们复现并跟进适配。
 
 ## 设置
 
 在对话顶部 **… → Extensions → agy-capsule** 打开侧栏，顶部可切换「统计」「设置」和「模型」。
 
-设置页顶部显示已安装版本、默认开启的**「更新提醒」**和**「检查更新」**按钮。关闭提醒后不再后台检查，但仍可手动检查。发现新版本时，卡片会显示「当前版本 → 新版本」；点**「更新」**即可下载、校验并自动重载，保留设置，无需重启 Antigravity。也可以点「版本说明」查看 GitHub 发布页，或点 × 收起。更新失败时，卡片会显示原因，并提供重试、手动更新和复制诊断信息。也可以点「复制 AI 提示词」，把更新步骤和诊断信息一起发给 AI。
-
-> **更新暂禁提示**：本 Fork 已暂时禁用内置的「更新提醒」「检查更新」和「一键更新」功能（尚未测试更新流程是否可用，也避免覆盖当前分支改动）；请以手动拉取仓库方式进行同步。
+设置页顶部会显示当前已安装版本及**「更新已暂禁」**提示标签。**本 Fork 已暂时禁用内置的「更新提醒」「检查更新」和「一键更新」功能**——一方面尚未测试更新流程是否可用，另一方面避免上游发布新版后一键更新覆盖本分支改动；如需同步更新，请手动拉取本仓库代码或等待后续实测完善。
 
 设置保存在 <code>~/.gemini/config/agy-capsule/settings.json</code>（Windows 为 <code>%USERPROFILE%\.gemini\config\agy-capsule\settings.json</code>），更新和卸载插件都不会覆盖；旧版本留下的文件缺少新选项时自动使用默认值。
 
@@ -137,7 +135,7 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 想让 AI 代装的话，把这句话发给 Antigravity：
 
 ```text
-请按 https://github.com/Lumidarin/agy-capsule/blob/main/docs/windows-install.md 帮我安装 agy-capsule。
+请按 https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/windows-install.md 帮我安装 agy-capsule。
 ```
 
 ### macOS
@@ -147,7 +145,7 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 不熟悉终端的话，把这句话发给 Antigravity，让它替你装：
 
 ```text
-请按 https://github.com/Lumidarin/agy-capsule/blob/main/docs/macos-install.md 帮我安装 agy-capsule。
+请按 https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/macos-install.md 帮我安装 agy-capsule。
 ```
 
 ### Linux
@@ -157,7 +155,7 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 想让 AI 代装的话，把这句话发给 Antigravity：
 
 ```text
-请按 https://github.com/Lumidarin/agy-capsule/blob/main/docs/linux-install.md 帮我安装 agy-capsule。
+请按 https://github.com/xuzhunzhi/agy-capsule/blob/main/docs/linux-install.md 帮我安装 agy-capsule。
 ```
 
 ### 常见问题
@@ -206,7 +204,7 @@ node --test "test/*.test.mjs"
 
 - **子 Agent 对话**：打开子 Agent 对话时，底部除额度胶囊外具备完整的底栏功能（模型为只读，本轮统计按最近一次执行计算）。缺少对应记录时隐藏该胶囊；父对话的模型和数据不会被拿来补位。
 - **云端项目**：云端项目对话目前已能显示底栏胶囊（上下文、生成速度、最近请求等），但 Antigravity 宿主暂未在云端项目窗口中提供插件侧栏。插件设置仍与本地窗口共用，可在本地项目侧栏里修改。
-- **Antigravity CLI（`agy`）**：如果你也在终端里使用 `agy`，可以搭配姐妹项目 **[agy-capsule-cli](https://github.com/Lumidarin/agy-capsule-cli)** —— 面向 Antigravity CLI 的可定制 statusline，支持自由开关与配色，并提供[在线配置器](https://lumidarin.github.io/agy-capsule-cli/)。
+- **Antigravity CLI（`agy`）**：如果你也在终端里使用 `agy`，可以搭配原作者开发的姐妹项目 **[agy-capsule-cli](https://github.com/Lumidarin/agy-capsule-cli)** —— 面向 Antigravity CLI 的可定制 statusline，支持自由开关与配色，并提供[在线配置器](https://lumidarin.github.io/agy-capsule-cli/)。
 
 ## 下一站
 
@@ -220,11 +218,12 @@ node --test "test/*.test.mjs"
 
 ## 声明
 
-1. **参考 @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**：感谢提供的多语言、部分面板视觉、点击固定面板、当前模型高亮、生成指标与速度动效、统一的 `K` / `M` token 数值格式、Cache 与配额悬浮说明、上下文过载提醒、请求错误分类，以及隐藏不存在的配额窗口等思路。工程上也参考了其样式隔离、SQLite 读取缓存、CDP 增量推送、安装维护和 Sidecar 自动重载，并按本项目结构重新实现。未引入七类上下文估算与附件扫描。本版另行设计了设置语言与显示语言分离、独立外观控制、请求失败胶囊、新底栏的折叠优先级、本轮统计及 Sidebar 交互。
-2. **参考 @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**：感谢报告网页翻译插件导致的配额面板溢出，并提出统一列对齐、让列宽适应长译文的修复思路。本版采用了不同的跨分组网格实现，并将百分比和倒计时标记为不翻译（可通过设置改为中文）。
-3. **参考 [antigravity-Codex-Claude-effort-slider](https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider)**：感谢提供从 Antigravity 模型按钮的 React 组件树读取宿主模型选项并一次提交模型与档位的思路。本版通过 CDP 渲染器重新实现，适配 Antigravity 2.33 与新对话页面，并补充了悬停二级强度菜单、强度继承与自定义模型列表等交互。
+1. **Fork 自 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT）**：本仓库（`xuzhunzhi/agy-capsule`）基于上游 `v1.5.2` 构建，保留原项目核心架构、交互与授权协议，在此基础上新增「缓存保温」与「等效 API 价格」功能。
+2. **参考 @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**：感谢提供的多语言、部分面板视觉、点击固定面板、当前模型高亮、生成指标与速度动效、统一的 `K` / `M` token 数值格式、Cache 与配额悬浮说明、上下文过载提醒、请求错误分类，以及隐藏不存在的配额窗口等思路。工程上也参考了其样式隔离、SQLite 读取缓存、CDP 增量推送、安装维护和 Sidecar 自动重载，并按本项目结构重新实现。未引入七类上下文估算与附件扫描。本版另行设计了设置语言与显示语言分离、独立外观控制、请求失败胶囊、新底栏的折叠优先级、本轮统计及 Sidebar 交互。
+3. **参考 @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**：感谢报告网页翻译插件导致的配额面板溢出，并提出统一列对齐、让列宽适应长译文的修复思路。本版采用了不同的跨分组网格实现，并将百分比和倒计时标记为不翻译（可通过设置改为中文）。
+4. **参考 [antigravity-Codex-Claude-effort-slider](https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider)**：感谢提供从 Antigravity 模型按钮的 React 组件树读取宿主模型选项并一次提交模型与档位的思路。本版通过 CDP 渲染器重新实现，适配 Antigravity 2.33 与新对话页面，并补充了悬停二级强度菜单、强度继承与自定义模型列表等交互。
    可选的思考强度滑条经原作者许可移植了原版的星尘、点阵和滑块动效；模型切换仍用本项目的接口。见[第三方许可](agy-capsule/THIRD-PARTY-NOTICES.md)。
-4. **参考 [wycocoyu/agy-context-dashboard](https://github.com/wycocoyu/agy-context-dashboard)（MIT）**：用量统计的每日 / 每周活动图和按模型统计用量的思路来自该项目的用量窗口，并按本项目结构重新实现：直接读取本机对话数据库，不调用本地接口，也不另存账本。
+5. **参考 [wycocoyu/agy-context-dashboard](https://github.com/wycocoyu/agy-context-dashboard)（MIT）**：用量统计的每日 / 每周活动图和按模型统计用量的思路来自该项目的用量窗口，并按本项目结构重新实现：直接读取本机对话数据库，不调用本地接口，也不另存账本。
 
 ## License
 
