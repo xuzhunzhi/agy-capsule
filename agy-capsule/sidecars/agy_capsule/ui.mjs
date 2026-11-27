@@ -16,7 +16,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       keepWarmMinContextKTip: 'Minimum context (10–1000 K): keep-warm only activates once context reaches this size.',
       keepWarmMinHitPctTip: 'Circuit-breaker hit rate (0–95%): auto-stops immediately if a ping’s cache hit rate drops below this threshold.',
       keepWarmPromptTip: 'Keep-warm prompt: minimal message sent in the background; keep it short and forbid tool calls.',
-      keepWarmTip: 'Manual opt-in per chat for remote/idle breaks. Pings only when idle & >= min context; auto-stops on cold miss or max pings.',
+      keepWarmTip: 'Manual opt-in per chat for remote/idle breaks. Pings only when idle & >= min context; auto-stops on cold miss or max pings. Best in single-model mode (in Orchestrator mode, pings wake whichever model ended the last turn).',
       keepWarmStop_manual: 'Stopped', keepWarmStop_max_pings: 'Stopped (max pings)',
       keepWarmStop_cold_miss: 'Stopped (cold {pct}%)', keepWarmStop_request_error: 'Stopped (error)',
       keepWarmStop_low_context: 'Stopped (low ctx)', keepWarmStop_send_failed: 'Stopped (send failed)',
@@ -175,7 +175,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       keepWarmMinContextKTip: '最低上下文门槛（10–1000 K）：当前上下文低于该值时不启用保温，避免小对话浪费请求。',
       keepWarmMinHitPctTip: '缓存命中熔断阈值（0–95%）：保温请求返回的缓存命中率低于该值时立即自动停止，避免冷启动空烧。',
       keepWarmPromptTip: '保温提示词：后台发送给模型的极简消息内容，建议保持简短并禁止调用工具。',
-      keepWarmTip: '按对话手动开启，适合短暂切出时防缓存过期；仅在空闲且达到上下文门槛时发送，命中率暴跌或达上限自动熔断。',
+      keepWarmTip: '按对话手动开启，适合短暂切出时防缓存过期；仅在空闲且达到上下文门槛时发送，命中率暴跌或达上限自动熔断。单模型模式效果最佳（Orchestrator 双模型下仅唤醒上一轮收尾模型）。',
       keepWarmStop_manual: '已关闭', keepWarmStop_max_pings: '已停（达上限）',
       keepWarmStop_cold_miss: '已停（命中 {pct}%）', keepWarmStop_request_error: '已停（请求异常）',
       keepWarmStop_low_context: '已停（上下文不足）', keepWarmStop_send_failed: '已停（发送失败）',
@@ -334,7 +334,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       keepWarmMinContextKTip: '最低上下文門檻（10–1000 K）：目前上下文低於該值時不啟用保溫，避免小對話浪費請求。',
       keepWarmMinHitPctTip: '快取命中熔斷閾值（0–95%）：保溫請求回傳的快取命中率低於該值時立即自動停止，避免冷啟動空燒。',
       keepWarmPromptTip: '保溫提示詞：背景發送給模型的極簡訊息內容，建議保持簡短並禁止呼叫工具。',
-      keepWarmTip: '依對話手動開啟，適合短暫離開時防快取過期；僅在空閒且達上下文門檻時發送，命中率驟降或達上限自動熔斷。',
+      keepWarmTip: '依對話手動開啟，適合短暫離開時防快取過期；僅在空閒且達上下文門檻時發送，命中率驟降或達上限自動熔斷。單模型模式效果最佳（Orchestrator 雙模型下僅喚醒上一輪收尾模型）。',
       keepWarmStop_manual: '已關閉', keepWarmStop_max_pings: '已停（達上限）',
       keepWarmStop_cold_miss: '已停（命中 {pct}%）', keepWarmStop_request_error: '已停（請求異常）',
       keepWarmStop_low_context: '已停（上下文不足）', keepWarmStop_send_failed: '已停（發送失敗）',
@@ -924,7 +924,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     return { visible, active, pending, disabled, buttonText, compactButtonText, statusText, titleText };
   }
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return { version: 109, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
+  return { version: 110, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheThresholds, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 109) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 110) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

@@ -5,7 +5,7 @@ import { EFFORT_BAR_CSS, EFFORT_TRACK_MARKUP } from './effort_bar.mjs';
 import { createMotionThemes } from './motion_themes.mjs';
 import { createVersionPanel } from './version_ui.mjs';
 
-export const PANEL_VERSION = 175;
+export const PANEL_VERSION = 176;
 const presentation = createPresentation();
 
 const PV_SVG = {
