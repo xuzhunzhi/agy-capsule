@@ -1,10 +1,11 @@
 import { createSidebarHtml, PANEL_VERSION } from './sidebar_ui.mjs';
-import { parseGenRow, parseUsageRow, readConversationSnapshot, readConversationUsage } from './conversation_db.mjs';
-import { readdirSync, statSync, realpathSync } from 'node:fs';
+import { parseGenRow, parseUsageRow, readConversationSnapshot, readConversationTimeline, readConversationUsage } from './conversation_db.mjs';
+import { readdirSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { join, basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startDeckInjector } from './deck_injector.mjs';
+import { BUBBLE_COLOR_PRESETS, createBubbleColorStore } from './bubble_colors.mjs';
 import { createSettingsStore } from './settings.mjs';
 import { createPresentation } from './ui.mjs';
 import { summarizeGeneration } from './metrics.mjs';
@@ -14,16 +15,154 @@ import { startLsWatchdog } from './ls_watchdog.mjs';
 import { loopbackFetch } from './loopback_fetch.mjs';
 import { startSelfReloadWatcher } from './reload.mjs';
 import { installAsyncHostRoutes, installEpipeGuard, runAgentApi } from './host_bridge.mjs';
+import { createDesktopPet, isConversationId, isProjectId } from './desktop_pet.mjs';
 import { createCdpNoticeManager } from './cdp_notice.mjs';
 import { createCloudTelemetryStore } from './cloud_telemetry.mjs';
 import { createUsageHistory } from './usage_history.mjs';
+import { buildLaunchView, createWallpaperStore, launchSignature } from './launch_panel.mjs';
+import { PET_STATES, buildPetView, createPetImageStore, petSignature } from './input_pet.mjs';
 import { CURRENT_VERSION, RELEASES_URL, VERSION_ROUTE, createVersionChecker } from './version_check.mjs';
 import { createPluginUpdater, UPDATE_ROUTE } from './version_update.mjs';
 import { createCacheKeepWarmManager } from './cache_keepwarm.mjs';
+import { classifyQuotaFailure, createQuotaScheduler } from './quota_scheduler.mjs';
 
+export const UPDATES_DISABLED = true;
+
+const SIDECAR_STARTED_AT = Date.now();
+const LAUNCH_WARMUP_GRACE_MS = 1800;
 const settingsStore = createSettingsStore();
+const bubbleColorStore = createBubbleColorStore();
 const checkVersion = createVersionChecker({ getPrefs: () => settingsStore.read() });
 const updatePlugin = createPluginUpdater({ sidecarDirectory: dirname(fileURLToPath(import.meta.url)), checkVersion });
+const updateFlow = {
+  autoBusy: false,
+  manualBusy: false,
+  manualResult: null,
+  update: null,
+  installResult: null,
+  dismissedVersion: null,
+  revision: 0,
+};
+const isUpdateInstalling = () => ['updating', 'updated'].includes(updateFlow.installResult?.status);
+function applyCheckOutcome(mode, data) {
+  if (!data || typeof data !== 'object') return;
+  if (mode === 'auto') {
+    if (['update', 'current'].includes(data.status) && updateFlow.manualResult?.reason === 'rateLimit') {
+      updateFlow.manualResult = null;
+    }
+    if (data.status === 'update') {
+      if (updateFlow.update?.latestVersion !== data.latestVersion || updateFlow.installResult?.reason === 'rateLimit') {
+        updateFlow.installResult = null;
+      }
+      if (!updateFlow.update?.manual || updateFlow.update.latestVersion !== data.latestVersion) {
+        updateFlow.update = data;
+      }
+      if (updateFlow.manualResult?.status === 'current') updateFlow.manualResult = null;
+    } else if (data.status === 'current') {
+      updateFlow.update = null;
+    }
+  } else if (mode === 'manual') {
+    updateFlow.manualResult = ['current', 'update', 'error'].includes(data.status) ? data : { status: 'error', reason: 'sidecar' };
+    if (updateFlow.manualResult.status === 'update') {
+      updateFlow.update = { ...updateFlow.manualResult, manual: true };
+    } else if (updateFlow.manualResult.status === 'current') {
+      updateFlow.update = null;
+    }
+  }
+}
+function triggerAutoVersionCheck() {
+  if (UPDATES_DISABLED) return;
+  const prefs = settingsStore.read();
+  if (prefs.notifyUpdates !== true || updateFlow.autoBusy || updateFlow.manualBusy || isUpdateInstalling()) return;
+  const started = updateFlow.revision;
+  updateFlow.autoBusy = true;
+  checkVersion('auto').then(data => {
+    if (started !== updateFlow.revision || settingsStore.read().notifyUpdates !== true) return;
+    applyCheckOutcome('auto', data);
+    void deckInjector?.tick?.();
+  }, () => {}).finally(() => { updateFlow.autoBusy = false; });
+}
+function readUpdateState() {
+  if (UPDATES_DISABLED) return { state: null, sig: 'disabled' };
+  const prefs = settingsStore.read();
+  const notifyUpdates = prefs.notifyUpdates === true;
+  if (notifyUpdates) triggerAutoVersionCheck();
+  else if (!updateFlow.update?.manual && !isUpdateInstalling()) updateFlow.update = null;
+  const update = updateFlow.update;
+  const showUpdate = Boolean(
+    update && (isUpdateInstalling() || update.manual || notifyUpdates)
+    && update.latestVersion !== updateFlow.dismissedVersion
+  );
+  const state = {
+    notifyUpdates,
+    currentVersion: CURRENT_VERSION,
+    releasesUrl: RELEASES_URL,
+    diagnosticSystem,
+    checking: updateFlow.manualBusy,
+    checkResult: updateFlow.manualResult,
+    update: showUpdate ? update : null,
+    install: showUpdate ? updateFlow.installResult : null,
+  };
+  return { state, sig: JSON.stringify(state) };
+}
+function handleUpdateAction(action) {
+  if (UPDATES_DISABLED || !action || typeof action !== 'object') return;
+  const type = action.type;
+  if (type === 'toggleNotify') {
+    const enabled = Boolean(action.enabled);
+    settingsStore.update({ notifyUpdates: enabled });
+    if (!enabled) {
+      updateFlow.revision++;
+      if (!updateFlow.update?.manual && !isUpdateInstalling()) updateFlow.update = null;
+    } else {
+      triggerAutoVersionCheck();
+    }
+    void deckInjector?.tick?.();
+    return;
+  }
+  if (type === 'dismiss') {
+    if (isUpdateInstalling() || updateFlow.manualBusy) return;
+    updateFlow.dismissedVersion = (typeof action.version === 'string' && action.version) || updateFlow.update?.latestVersion || null;
+    updateFlow.manualResult = null;
+    void deckInjector?.tick?.();
+    return;
+  }
+  if (type === 'check') {
+    if (updateFlow.manualBusy || isUpdateInstalling()) return;
+    updateFlow.revision++;
+    updateFlow.dismissedVersion = null;
+    updateFlow.update = null;
+    updateFlow.installResult = null;
+    updateFlow.manualResult = null;
+    updateFlow.manualBusy = true;
+    void deckInjector?.tick?.();
+    checkVersion('manual').then(data => {
+      applyCheckOutcome('manual', data);
+    }, error => {
+      updateFlow.manualResult = { status: 'error', reason: error?.name === 'TimeoutError' ? 'timeout' : 'sidecar' };
+    }).finally(() => {
+      updateFlow.manualBusy = false;
+      void deckInjector?.tick?.();
+    });
+    return;
+  }
+  if (type === 'install') {
+    if (isUpdateInstalling()) return;
+    const version = (typeof action.version === 'string' && action.version) || updateFlow.update?.latestVersion;
+    if (!version || !updateFlow.update) return;
+    updateFlow.revision++;
+    updateFlow.update = { ...updateFlow.update, manual: true };
+    updateFlow.installResult = { status: 'updating' };
+    void deckInjector?.tick?.();
+    updatePlugin(version).then(result => {
+      updateFlow.installResult = ['updated', 'error'].includes(result?.status) ? result : { status: 'error', reason: 'sidecar' };
+    }, error => {
+      updateFlow.installResult = { status: 'error', reason: error?.name === 'TimeoutError' ? 'timeout' : 'sidecar' };
+    }).finally(() => {
+      void deckInjector?.tick?.();
+    });
+  }
+}
 const cloudTelemetryStore = createCloudTelemetryStore();
 const diagnosticSystem = [process.platform, release().match(/^\d+(?:\.\d+)*/)?.[0]].filter(Boolean).join(' ');
 const presentation = createPresentation();
@@ -47,28 +186,21 @@ function conversationDirectories(dataDir) {
     join(homedir(), '.gemini', product, 'conversations'));
 }
 const conversationDirs = conversationDirectories(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
+const petSupported = process.platform === 'win32' && basename(dirname(conversationDirs[0])).toLowerCase() === 'antigravity';
 
-const NO_QUOTA = { quotaGroups: [], cloudPaygo: false, hideQuota: false };
+const NO_QUOTA = { quotaGroups: [], cloudPaygo: false, hideQuota: false, quotaPaused: false, quotaStaleAt: null };
 let cachedQuota = null;
-let lastQuotaFetchMs = 0;
-const QUOTA_TTL_MS = 10000;
-let quotaPromise = null;
+let lastQuotaSuccessAt = 0;
+let quotaManaged = false;
+let deckPageActive = false;
+let sidebarLastSeenAt = 0;
+const SIDEBAR_ACTIVE_TTL_MS = 3500;
+const convTurnState = new Map();
 
-async function fetchQuota() {
-  const now = Date.now();
-  if (cachedQuota && now - lastQuotaFetchMs < QUOTA_TTL_MS) {
-    return cachedQuota;
-  }
-  if (quotaPromise) return quotaPromise;
-  quotaPromise = loadQuota();
-  try { return await quotaPromise; }
-  finally { quotaPromise = null; }
-}
-
-async function loadQuota() {
+async function loadQuotaOnce() {
   const lsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
-  if (!lsAddr || !csrf) return cachedQuota || NO_QUOTA;
+  if (!lsAddr || !csrf) return { ok: false, kind: 'transient' };
   const request = method => loopbackFetch(`http://${lsAddr}/exa.language_server_pb.LanguageServerService/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-codeium-csrf-token': csrf },
@@ -77,9 +209,15 @@ async function loadQuota() {
   });
   try {
     const res = await request('RetrieveUserQuotaSummary');
-    if (!res.ok) return cachedQuota || NO_QUOTA;
+    if (!res.ok) {
+      let body = null;
+      try { body = await res.json(); } catch {}
+      return { ok: false, kind: classifyQuotaFailure({ status: res.status, body }), status: res.status, body };
+    }
     const data = await res.json();
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return cachedQuota || NO_QUOTA;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, kind: 'transient' };
+    }
     const groups = data?.response?.groups ?? data?.groups;
     const quotaGroups = Array.isArray(groups) ? groups : [];
     let cloudPaygo = false;
@@ -92,12 +230,67 @@ async function loadQuota() {
         if (status.ok) cloudPaygo = (await status.json())?.userStatus?.userTier?.id === 'agy-business-paygo-tier';
       } catch {} // Optional detection must not restart the sidecar.
     }
+    const firstQuota = cachedQuota === null;
     cachedQuota = { quotaGroups, cloudPaygo, hideQuota: quotaGroups.length === 0 };
-    lastQuotaFetchMs = Date.now();
-    return cachedQuota;
-  } catch {
-    return cachedQuota || NO_QUOTA;
+    lastQuotaSuccessAt = Date.now();
+    if (firstQuota) void deckInjector?.tick?.();
+    return { ok: true, quota: cachedQuota };
+  } catch (error) {
+    return { ok: false, kind: classifyQuotaFailure({ error }), error };
   }
+}
+
+const quotaScheduler = createQuotaScheduler({
+  fetcher: loadQuotaOnce,
+  initialActive: false,
+});
+
+function syncQuotaActivity() {
+  if (!quotaManaged) return;
+  const sidebarActive = sidebarLastSeenAt > 0 && Date.now() - sidebarLastSeenAt < SIDEBAR_ACTIVE_TTL_MS;
+  quotaScheduler.setActive(deckPageActive || sidebarActive);
+}
+
+function observeConversationCompletion(convId, snapshot) {
+  if (!quotaManaged || !convId || !snapshot?.turnSpeed) return;
+  const isActive = snapshot.turnSpeed.hasActiveStep === true;
+  const completedAtMs = Number(snapshot.turnSpeed.completedAtMs || 0);
+  const prev = convTurnState.get(convId);
+  if (prev) {
+    if ((prev.active && !isActive) || (!isActive && completedAtMs > prev.completedAtMs)) {
+      quotaScheduler.notifyCompletion();
+    }
+  }
+  if (convTurnState.size > 64 && !convTurnState.has(convId)) convTurnState.clear();
+  convTurnState.set(convId, { active: isActive, completedAtMs });
+}
+
+function buildQuotaPayload() {
+  const st = quotaScheduler.getState();
+  const base = cachedQuota || NO_QUOTA;
+  const paused = st.paused === true;
+  const stale = paused || (st.consecutiveErrors > 0 && lastQuotaSuccessAt > 0);
+  return {
+    quotaGroups: base.quotaGroups,
+    cloudPaygo: base.cloudPaygo,
+    hideQuota: paused ? false : base.hideQuota,
+    quotaPaused: paused,
+    quotaStaleAt: stale && lastQuotaSuccessAt > 0 ? lastQuotaSuccessAt : null,
+  };
+}
+
+async function fetchQuota() {
+  // In managed sidecar mode, readers strictly read cached memory and never
+  // bypass the scheduler to hit upstream on 1s ticks.
+  if (quotaManaged) return buildQuotaPayload();
+  // Unmanaged mode (e.g. direct unit tests importing inspectConversation):
+  // allow on-demand fetch when cache is cold or due.
+  const st = quotaScheduler.getState();
+  const now = Date.now();
+  if (!st.paused && (lastQuotaSuccessAt === 0 || now >= st.nextDueAt)) {
+    await quotaScheduler.refreshNow({ reason: 'on-demand', force: true });
+  }
+  return buildQuotaPayload();
 }
 
 let lastDeckConvId = null; // '' when on New Conversation page, or uuid when on /c/<uuid>
@@ -204,7 +397,10 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
   const resolvedId = basename(dbPath, '.db');
   touchActiveConversation(resolvedId);
 
-  const snapshot = conversationCache.read(dbPath, prefs.showTurnMetrics);
+  const snapshot = conversationCache.read(dbPath, wantsTurnMetrics(prefs));
+  if (snapshot && !subagentOnly) observeConversationCompletion(basename(dbPath, '.db'), snapshot);
+  // Desktop pet reads the same cache. Keep turn metrics hidden in the capsule
+  // payload when their own setting is turned off.
   // 'side': a full conversation shown in a side chat tab. Render it through the
   // child-strip path, mounted inside the native footer (native model picker stays).
   const side = subagentOnly === 'side';
@@ -223,6 +419,7 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
     health,
     uiVersion: PANEL_VERSION,
     ...snapshot,
+    ...(!prefs.showTurnMetrics && { turnMetrics: null }),
     ...(showEstimate && { contextEstimate: estimate }),
     ...(side && { subagent: { model: '', side: true } }),
     ...(!subagentOnly && !snapshot.subagent && { conversationId: resolvedId, keepWarm: keepWarmManager.status(resolvedId, snapshot) }),
@@ -232,6 +429,155 @@ async function readSelectedConversation(convId, allowLatest, subagentOnly = fals
 }
 
 const conversationCache = createSqliteSnapshotCache(readConversationSnapshot);
+const timelineCache = createSqliteSnapshotCache(readConversationTimeline);
+const THEME_HEX = Object.fromEntries(BUBBLE_COLOR_PRESETS.map(p => [p.id, p.hex]));
+const wantsTurnMetrics = prefs => prefs.showTurnMetrics || (petSupported && prefs.showDesktopPet);
+
+function readTimeline(convId) {
+  const prefs = settingsStore.read();
+  const accentHex = THEME_HEX[prefs.themeColor] || '#3b82f6';
+  if (prefs.showTimeline === false) return { enabled: false, accentHex, turns: [] };
+  const dbPath = convId ? resolveConversationDb(convId, false) : null;
+  const rawTurns = dbPath ? (timelineCache.read(dbPath, false) || []) : [];
+  const colorMap = convId ? bubbleColorStore.readConversation(convId) : {};
+  const turns = rawTurns.map(t => {
+    const colorId = colorMap[String(t.idx)];
+    const accent = colorId ? (THEME_HEX[colorId] || '') : '';
+    return accent ? { ...t, accent } : t;
+  });
+  return { enabled: true, accentHex, turns };
+}
+
+const usageHistory = createUsageHistory({
+  directories: conversationDirs,
+  readRequests: readConversationUsage,
+  getActiveIds: getActiveConversationIds,
+  includeCost: true,
+});
+
+// Conversations are scanned only while a setting shows their history.
+async function inspectUsage(prefs = settingsStore.read(), activeConversationId = '') {
+  if (prefs.showUsageActivity !== true && prefs.showModelUsage !== true) return { enabled: false };
+  return { enabled: true, ...await usageHistory.read({ activeId: activeConversationId }) };
+}
+
+// Launch panel. History is rescanned at most every 30 s and never blocks the footer tick:
+// until the first scan finishes the panel shows quota only.
+const wallpaperStore = createWallpaperStore();
+const LAUNCH_USAGE_TTL_MS = 30_000;
+const launchUsage = { at: 0, data: null, sig: '', scanning: false };
+function refreshLaunchUsage() {
+  if (launchUsage.scanning || Date.now() - launchUsage.at < LAUNCH_USAGE_TTL_MS) return;
+  launchUsage.scanning = true;
+  const firstScan = launchUsage.data === null;
+  usageHistory.read().then(data => { launchUsage.data = data; launchUsage.sig = JSON.stringify(data); }, () => {})
+    .finally(() => {
+      launchUsage.at = Date.now();
+      launchUsage.scanning = false;
+      if (firstScan) void deckInjector?.tick?.();
+    });
+}
+function readUsageData() {
+  const prefs = settingsStore.read();
+  if (prefs.showUsageCapsule !== true) return null;
+  refreshLaunchUsage();
+  return { data: launchUsage.data, sig: launchUsage.sig || 'loading' };
+}
+async function readLaunchPanel() {
+  const prefs = settingsStore.read();
+  if (prefs.launchPanel !== true) return null;
+  const needUsage = prefs.launchShowUsage !== false || prefs.launchShowHeatmap !== false || prefs.launchShowModels !== false;
+  if (needUsage) refreshLaunchUsage();
+  const needQuota = prefs.launchShowQuota !== false;
+  if (quotaManaged && Date.now() - SIDECAR_STARTED_AT < LAUNCH_WARMUP_GRACE_MS) {
+    const waitingUsage = needUsage && launchUsage.data === null && launchUsage.scanning;
+    const st = quotaScheduler.getState();
+    const waitingQuota = needQuota && cachedQuota === null && !st.paused && st.consecutiveErrors === 0;
+    if (waitingUsage || waitingQuota) return { pending: true };
+  }
+  const quota = needQuota ? await fetchQuota() : NO_QUOTA;
+  const wallpaper = prefs.launchWallpaper && prefs.launchWallpaper !== 'none' ? wallpaperStore.read(prefs.launchWallpaper) : null;
+  const view = buildLaunchView({ prefs, quotaGroups: quota.quotaGroups, usage: launchUsage.data,
+    wallpaperKey: wallpaper?.key || '', presentation });
+  return { view, sig: launchSignature(view), wallpaper };
+}
+function saveLaunchWallpaper(data = {}) {
+  const action = data?.action || (data?.read === true ? 'read' : data?.remove === true ? 'remove' : 'add');
+  if (action === 'list') {
+    const prefs = settingsStore.read();
+    const items = wallpaperStore.list();
+    const activeId = prefs.launchWallpaper === 'custom' ? (items[0]?.id || 'none') : (prefs.launchWallpaper || 'none');
+    return { items, activeId };
+  }
+  if (action === 'read') {
+    const prefs = settingsStore.read();
+    const id = typeof data?.id === 'string' && data.id ? data.id : prefs.launchWallpaper;
+    const file = wallpaperStore.read(id);
+    return { id: file?.id || '', key: file?.key || '', kind: file?.kind || '', dataUrl: file?.dataUrl || '', focusX: file?.focusX ?? 50, focusY: file?.focusY ?? 20, zoom: file?.zoom ?? 100 };
+  }
+  if (action === 'select') {
+    const id = typeof data?.id === 'string' ? data.id : 'none';
+    if (id === 'none') {
+      const prefs = settingsStore.update({ launchWallpaper: 'none' });
+      return { ...prefs, items: wallpaperStore.list() };
+    }
+    const file = wallpaperStore.read(id);
+    if (!file) return { error: 'not_found' };
+    const prefs = settingsStore.update({ launchWallpaper: file.id, launchFocusX: file.focusX, launchFocusY: file.focusY, launchImageZoom: file.zoom });
+    return { ...prefs, items: wallpaperStore.list() };
+  }
+  if (action === 'crop') {
+    const prefs = settingsStore.read();
+    const id = typeof data?.id === 'string' && data.id ? data.id : prefs.launchWallpaper;
+    const focusX = Number.isFinite(Number(data?.focusX)) ? Math.round(Number(data.focusX)) : prefs.launchFocusX;
+    const focusY = Number.isFinite(Number(data?.focusY)) ? Math.round(Number(data.focusY)) : prefs.launchFocusY;
+    const zoom = Number.isFinite(Number(data?.zoom)) ? Math.round(Number(data.zoom)) : prefs.launchImageZoom;
+    if (id && id !== 'none') wallpaperStore.updateMeta(id, { focusX, focusY, zoom });
+    const next = id === prefs.launchWallpaper || (prefs.launchWallpaper === 'custom' && id)
+      ? settingsStore.update({ launchFocusX: focusX, launchFocusY: focusY, launchImageZoom: zoom })
+      : prefs;
+    return { ...next, items: wallpaperStore.list() };
+  }
+  if (action === 'remove') {
+    const prefs = settingsStore.read();
+    const id = typeof data?.id === 'string' && data.id ? data.id : undefined;
+    const res = wallpaperStore.remove(id);
+    let nextPrefs = prefs;
+    if (!id || prefs.launchWallpaper === id || prefs.launchWallpaper === 'custom') {
+      const fallback = res.items[0];
+      nextPrefs = fallback
+        ? settingsStore.update({ launchWallpaper: fallback.id, launchFocusX: fallback.focusX, launchFocusY: fallback.focusY, launchImageZoom: fallback.zoom })
+        : settingsStore.update({ launchWallpaper: 'none' });
+    }
+    return { ...nextPrefs, items: res.items };
+  }
+  const result = wallpaperStore.add({ dataUrl: data?.dataUrl, html: data?.html, name: data?.name, thumb: data?.thumb });
+  if (result.error) return { error: result.error };
+  const item = result.item;
+  const prefs = settingsStore.update({ launchWallpaper: item.id, launchFocusX: item.focusX, launchFocusY: item.focusY, launchImageZoom: item.zoom });
+  return { ...prefs, item, items: wallpaperStore.list() };
+}
+
+// Input pet: the view plus any custom pictures, sent again only when either changes.
+const petImageStore = createPetImageStore();
+function readInputPet() {
+  const prefs = settingsStore.read();
+  if (prefs.inputPet !== true) return null;
+  const images = {};
+  if (prefs.inputPetKind === 'custom') for (const state of PET_STATES) { const image = petImageStore.read(state); if (image) images[state] = image; }
+  const view = buildPetView({ prefs, presentation, images });
+  return { view, sig: petSignature(view), images: Object.fromEntries(Object.entries(images).map(([state, image]) => [state, image.dataUrl])) };
+}
+function savePetImage(data) {
+  const state = PET_STATES.includes(data?.state) ? data.state : null;
+  if (!state) return { error: 'state' };
+  if (data.remove === true) petImageStore.remove(state);
+  else {
+    const result = petImageStore.save(state, data.dataUrl);
+    if (result.error) return { error: result.error };
+  }
+  return settingsStore.update({ inputPetImages: petImageStore.present() });
+}
 
 const isMain = (() => {
   try {
@@ -251,28 +597,138 @@ const keepWarmManager = createCacheKeepWarmManager({
   autoStart: isMain && Boolean(process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_SIDECAR_WEB_PORT),
 });
 
-const usageHistory = createUsageHistory({
-  directories: conversationDirs,
-  readRequests: readConversationUsage,
-  getActiveIds: getActiveConversationIds,
-  includeCost: true,
-});
-
-// Conversations are scanned only while a setting shows their history.
-async function inspectUsage(prefs = settingsStore.read(), activeConversationId = '') {
-  if (prefs.showUsageActivity !== true && prefs.showModelUsage !== true) return { enabled: false };
-  return { enabled: true, ...await usageHistory.read({ activeId: activeConversationId }) };
-}
-
-export const UPDATES_DISABLED = true;
 const UI_HTML = createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEASES_URL, versionRoute: VERSION_ROUTE,
-  updateRoute: UPDATE_ROUTE, diagnosticSystem, updatesDisabled: UPDATES_DISABLED });
+  updateRoute: UPDATE_ROUTE, diagnosticSystem, desktopPet: petSupported, updatesDisabled: UPDATES_DISABLED });
 
 const rememberCloudTelemetry = cloudTelemetryStore.set;
-export { inspectConversation, inspectUsage, keepWarmManager, UI_HTML, parseGenRow, parseUsageRow, readConversationSnapshot, readConversationUsage, rememberCloudTelemetry };
+export { inspectConversation, inspectUsage, keepWarmManager, readInputPet, readLaunchPanel, saveLaunchWallpaper, savePetImage, UI_HTML, parseGenRow, parseUsageRow, readConversationSnapshot, readConversationTimeline, readConversationUsage, rememberCloudTelemetry };
 
 if (isMain) installEpipeGuard();
 let deckInjector = null;
+let desktopPet = null;
+let petPanelContext = null;
+let petMetadataLookup = null;
+let petLastProjectId = '';
+let petRecentProjectChecked = false;
+const petProjectByConv = new Map();
+
+const sidecarOwnProjectId = (() => {
+  try {
+    const config = JSON.parse(readFileSync(join(homedir(), '.gemini', 'config', 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const id = config.sidecars?.['agy-capsule/agy_capsule']?.projectId;
+    return isProjectId(id) ? id : '';
+  } catch {
+    return '';
+  }
+})();
+
+const isRealProjectId = value => isProjectId(value) && value !== sidecarOwnProjectId;
+
+async function fetchConversationService(method, payload) {
+  const addr = process.env.ANTIGRAVITY_LS_ADDRESS?.trim();
+  const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN?.trim();
+  if (!addr || !csrf) return null;
+  const res = await loopbackFetch(`http://${addr}/product.v1.ConversationService/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      'x-antigravity-csrf-token': csrf,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(4000),
+  });
+  return res.ok ? await res.json() : null;
+}
+
+function extractProjectId(result) {
+  return [
+    result?.metadata?.projectId, result?.metadata?.project_id,
+    result?.projectId, result?.project_id,
+    result?.conversation?.metadata?.projectId, result?.conversation?.projectId,
+    result?.project?.id,
+  ].find(isRealProjectId) || '';
+}
+
+function lookupConversationProject(conversationId) {
+  if (!isConversationId(conversationId) || petProjectByConv.has(conversationId)) return;
+  if (!settingsStore.read().showDesktopPet) return;
+  if (petMetadataLookup && (petMetadataLookup.busy ||
+    (petMetadataLookup.id === conversationId && Date.now() - petMetadataLookup.startedAt < 15_000))) return;
+  const lookup = petMetadataLookup = { id: conversationId, busy: true, startedAt: Date.now() };
+  void (async () => {
+    let project = '';
+    try {
+      const conv = await fetchConversationService('GetConversation', { conversationId });
+      project = extractProjectId(conv);
+    } catch {}
+    if (!project) {
+      try {
+        const meta = await runAgentApi(['get-conversation-metadata', conversationId], { timeout: 5000 });
+        project = extractProjectId(meta);
+      } catch {}
+    }
+    if (project) {
+      if (petProjectByConv.size > 100) petProjectByConv.clear();
+      petProjectByConv.set(conversationId, project);
+      petLastProjectId = project;
+      if (petPanelContext?.conversationId === conversationId && !isRealProjectId(petPanelContext.projectId)) {
+        petPanelContext.projectId = project;
+      }
+      desktopPet?.sync();
+    }
+  })().finally(() => { lookup.busy = false; });
+}
+
+function lookupRecentProject() {
+  if (petRecentProjectChecked || petLastProjectId || !settingsStore.read().showDesktopPet) return;
+  petRecentProjectChecked = true;
+  void fetchConversationService('ListConversations', { pageSize: 10, includeArchived: false }).then(data => {
+    const conversations = Array.isArray(data?.conversations) ? data.conversations : [];
+    for (const conv of conversations) {
+      const project = extractProjectId(conv);
+      if (project) {
+        petLastProjectId = project;
+        desktopPet?.sync();
+        break;
+      }
+    }
+  }).catch(() => {});
+}
+
+function rememberPetPanelContext(conversationId, projectId) {
+  const previous = petPanelContext;
+  const visibleConversation = isConversationId(conversationId) ? conversationId : '';
+  const directProject = isRealProjectId(projectId) ? projectId : '';
+  if (directProject) {
+    petLastProjectId = directProject;
+    if (visibleConversation) petProjectByConv.set(visibleConversation, directProject);
+  }
+  petPanelContext = {
+    conversationId: visibleConversation,
+    projectId: directProject || (previous?.conversationId === visibleConversation ? previous.projectId : '') ||
+      (visibleConversation ? (petProjectByConv.get(visibleConversation) || '') : ''),
+    seenAt: Date.now(),
+  };
+  if (visibleConversation && !petPanelContext.projectId) {
+    lookupConversationProject(visibleConversation);
+  }
+}
+
+function getPetContext() {
+  const panel = petPanelContext;
+  const conversationId = panel && Date.now() - panel.seenAt < 5000
+    ? panel.conversationId : lastDeckConvId ?? panel?.conversationId ?? '';
+  if (isConversationId(conversationId) && !petProjectByConv.has(conversationId)) {
+    lookupConversationProject(conversationId);
+  }
+  const panelProject = panel?.conversationId === conversationId && isRealProjectId(panel.projectId) ? panel.projectId : '';
+  const convProject = isConversationId(conversationId) ? (petProjectByConv.get(conversationId) || '') : '';
+  const envProject = isRealProjectId(process.env.ANTIGRAVITY_PROJECT_ID) ? process.env.ANTIGRAVITY_PROJECT_ID : '';
+  const projectId = panelProject || convProject || petLastProjectId || envProject || '';
+  if (!projectId) lookupRecentProject();
+  return { conversationId, projectId };
+}
 export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = process.env, notices = cdpNotice) {
   // The SDK skips authentication for GET, and for every method without a UI token.
   // Do not start its listener (including built-in host routes) in the latter case.
@@ -289,10 +745,13 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
   app.api('/api/context', () => ({ status: 405, headers: { Allow: 'POST' }, contentType: 'application/json',
     body: JSON.stringify({ uiVersion: PANEL_VERSION }) }), 'GET');
   app.api('/api/context', async (data) => {
+    sidebarLastSeenAt = Date.now();
+    syncQuotaActivity();
     const deckCdp = deckInjector?.status?.() ?? 'unknown';
     // Full View changes the sidecar's conversation; opening a child tab
     // beside its parent does not. Neither should depend on the last CDP footer.
     const conversationId = data?.conversationId ?? app.config?.conversationId ?? '';
+    if (desktopPet) rememberPetPanelContext(conversationId, data?.projectId || app.config?.projectId);
     const result = await readSelectedConversation(conversationId, false, false, deckInjector?.contextEstimate(conversationId));
     return {
       ...result,
@@ -303,8 +762,16 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
       availableModels: deckInjector?.models?.(conversationId) ?? [],
     };
   }, 'POST');
+  app.api('/api/quota/refresh', () => {
+    quotaScheduler.requestManualRefresh();
+    return { ok: true };
+  }, 'POST');
   app.api('/api/usage', (data) => inspectUsage(settingsStore.read(), data?.conversationId ?? app.config?.conversationId ?? ''), 'POST');
-  app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
+  app.api('/api/settings', (data) => {
+    const prefs = settingsStore.update(data);
+    desktopPet?.sync();
+    return prefs;
+  }, 'POST');
   app.api('/api/keep-warm', async (data = {}) => {
     const conversationId = data.conversationId ?? app.config?.conversationId ?? '';
     const action = data.action || 'toggle';
@@ -314,12 +781,27 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
     if (action === 'status') return keepWarmManager.status(conversationId);
     return keepWarmManager.toggle(conversationId);
   }, 'POST');
-  app.api(VERSION_ROUTE, data => UPDATES_DISABLED
-    ? { status: 'disabled', currentVersion: CURRENT_VERSION, reason: 'disabled' }
-    : checkVersion(data?.mode), 'POST');
-  app.api(UPDATE_ROUTE, data => UPDATES_DISABLED
-    ? { status: 'error', reason: 'disabled', diagnostics: { step: 'start' } }
-    : updatePlugin(data?.version), 'POST');
+  app.api('/api/launch-wallpaper', (data) => saveLaunchWallpaper(data), 'POST');
+  app.api('/api/pet-image', (data) => savePetImage(data), 'POST');
+  app.api(VERSION_ROUTE, async data => {
+    if (UPDATES_DISABLED) return { status: 'disabled', currentVersion: CURRENT_VERSION, reason: 'disabled' };
+    const res = await checkVersion(data?.mode);
+    if (data?.mode === 'auto' || data?.mode === 'manual') {
+      if (data.mode === 'manual') { updateFlow.dismissedVersion = null; updateFlow.installResult = null; }
+      applyCheckOutcome(data.mode, res);
+      void deckInjector?.tick?.();
+    }
+    return res;
+  }, 'POST');
+  app.api(UPDATE_ROUTE, async data => {
+    if (UPDATES_DISABLED) return { status: 'error', reason: 'disabled', diagnostics: { step: 'start' } };
+    updateFlow.installResult = { status: 'updating' };
+    void deckInjector?.tick?.();
+    const res = await updatePlugin(data?.version);
+    updateFlow.installResult = ['updated', 'error'].includes(res?.status) ? res : { status: 'error', reason: 'sidecar' };
+    void deckInjector?.tick?.();
+    return res;
+  }, 'POST');
   app.api('/api/fix-cdp-shortcut', () => cdpNotice.fixShortcuts(), 'POST');
   const ready = app.run();
   installAsyncHostRoutes(app);
@@ -327,18 +809,71 @@ export async function startPanel(loadSdk = () => import('sidecar_sdk'), env = pr
   return app;
 }
 if (isMain && (process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_SIDECAR_WEB_PORT)) {
+  quotaManaged = true;
   const injector = deckInjector = startDeckInjector(inspectConversation, {
     productRoots: conversationDirs.map(dir => dirname(dir)),
     needsCloudTelemetry: convId => !resolveConversationDb(convId, false),
     onCloudTelemetry: rememberCloudTelemetry,
     onStatus: state => cdpNotice.observe(state),
+    onActivityState: active => { deckPageActive = active === true; syncQuotaActivity(); },
+    onManualQuotaRefresh: () => quotaScheduler.requestManualRefresh(),
     onEffortSettingsPatch: patch => settingsStore.update(patch),
     onKeepWarmAction: action => {
       if (action?.action === 'ping') return keepWarmManager.pingNow(action.conversationId);
       return keepWarmManager.toggle(action?.conversationId);
     },
+    onBubbleColorPatch: patches => bubbleColorStore.applyPatches(patches),
+    readBubbleColors: convId => bubbleColorStore.readConversation(convId),
+    readDefaultBubbleColor: () => { const s = settingsStore.read(); return s.customBubbleColorEnabled ? (s.themeColor || 'blue') : 'none'; },
+    readTimeline,
     sideChatEnabled: () => settingsStore.read().showSideChatCapsules === true,
+    readLaunchPanel,
+    readUsageData,
+    readInputPet,
+    readUpdateState,
+    onUpdateAction: handleUpdateAction,
   });
+  // Pre-warm launch panel / usage / quota caches immediately on sidecar startup
+  // so the first rendered frame is fast and complete instead of popping in piece-by-piece.
+  const startupPrefs = settingsStore.read();
+  if (startupPrefs.launchPanel === true || startupPrefs.showUsageCapsule === true) {
+    if (startupPrefs.showUsageCapsule === true || startupPrefs.launchShowUsage !== false || startupPrefs.launchShowHeatmap !== false || startupPrefs.launchShowModels !== false) {
+      refreshLaunchUsage();
+    }
+  }
+  if (startupPrefs.launchPanel === true) {
+    if (startupPrefs.launchWallpaper && startupPrefs.launchWallpaper !== 'none') {
+      wallpaperStore.read(startupPrefs.launchWallpaper);
+    }
+    if (startupPrefs.launchShowQuota !== false) quotaScheduler.setActive(true);
+  }
+  void injector.tick();
+  let petTimer;
+  if (petSupported && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT && process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN?.trim()) {
+    desktopPet = createDesktopPet({
+      getPrefs: () => settingsStore.read(),
+      getContext: getPetContext,
+      getTurn: id => {
+        const path = resolveConversationDb(id, false);
+        return path ? conversationCache.read(path, true) : cloudTelemetryStore.read(id, true);
+      },
+      newConversation: async (message, projectId) => {
+        try {
+          const created = await fetchConversationService('CreateConversation', {
+            ...(projectId ? { projectId } : {}),
+            prompt: [{ text: message }],
+          });
+          if (created) return created;
+        } catch {}
+        return runAgentApi(['new-conversation', '--', message], { projectId, timeout: 15_000 });
+      },
+      openConversation: injector.openConversation,
+      disable: () => settingsStore.update({ showDesktopPet: false }),
+    });
+    petTimer = setInterval(() => desktopPet.sync(), 1000);
+    petTimer.unref();
+    desktopPet.sync();
+  }
   let stopping = false;
   const shutdown = async (reason) => {
     if (stopping) return;
@@ -346,6 +881,9 @@ if (isMain && (process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_SID
     keepWarmManager.stopAll();
     stopLsWatchdog();
     stopWatching();
+    quotaScheduler.dispose();
+    clearInterval(petTimer);
+    desktopPet?.stop();
     console.log('[agy-capsule] restarting/stopping:', reason);
     try { await injector.stop(); }
     finally { process.exit(0); }

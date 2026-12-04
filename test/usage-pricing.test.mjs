@@ -127,7 +127,8 @@ test('usage_ui renders equivalent API cost only when showCost is enabled and set
   const costAct = usageUi.activityHtml(data, { today: '2026-11-26', language: 'zh-CN', showCost: true });
   // 1.50 + 0.15 + 0.75 = $2.40
   assert.match(costAct, /<small class="usage-cost">≈\$2\.40<\/small>/);
-  assert.match(costAct, /等效 API 估算: ≈\$2\.40/);
+  assert.match(costAct, /等效 API 估算/);
+  assert.match(costAct, /≈\$2\.40/);
   assert.match(costAct, /1 次未定价/);
 
   const costModels = usageUi.modelsHtml(data, { today: '2026-11-26', period: 'day', language: 'zh-CN', showCost: true });

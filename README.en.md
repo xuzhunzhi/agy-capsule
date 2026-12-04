@@ -91,6 +91,18 @@ An optional section at the bottom of the sidebar’s Statistics page.
 
 ☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini 4 (Hydrogen, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
 
+## Launch panel
+
+Desktop App only; the IDE edition (`agy-capsule-ide`) does not support it. Off by default; turn it on under Settings → Launch panel in the sidebar.
+
+On the New Conversation page, a card above the input box shows a greeting, the 5-hour and weekly quota left in each pool, today's and this week's usage with this week's cache share, each model's share of tokens (switch between week, month and all time), and the last year of token activity. The mark on each quota bar is where an even pace would leave you: a gap inside the coloured bar means you are using quota more slowly than that, a line past its end means faster. You can upload a wallpaper (any common image format; it is scaled to at most 1600px on its longest side and saved as WebP with transparency kept, and an animated GIF keeps its first frame) and the card takes its colours from it; choose image left, or image as background (the picture fills the card with the text on top; a card too narrow for image left uses this too). The greeting is yours to write: separate several with `|` to rotate daily, and use `{period}`, `{weekday}` or `{date}`. While the card is shown it hides Antigravity's own logo and greeting; when the window is too short the card hides itself and they come back.
+
+## Input pet
+
+Desktop App only; the IDE edition does not support it. Off by default; turn it on under Settings → Input pet in the sidebar.
+
+A slim pixel cat in profile (the Gemini character as a blue-violet cat with red and gold eyes) stands on the top-right corner of the main input box and follows the conversation: it blinks when idle, sparkles while the agent works, hops when a turn finishes, frowns and sweats on an error, and falls asleep after 10 idle minutes. Hover for its state; clicking makes it hop with a heart and does nothing else. The size is adjustable, and you can use your own pictures instead, one per state; GIF, APNG and animated WebP play as they are.
+
 ## Language and appearance
 
 ☑ **Settings language**: English, Simplified Chinese, Traditional Chinese. The language of the settings page.

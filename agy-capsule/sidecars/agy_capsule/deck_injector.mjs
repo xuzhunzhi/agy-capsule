@@ -1,5 +1,6 @@
 // Deck injector: mounts a compact metrics strip into the Antigravity composer
 // footer (next to the model selector) via the local DevTools (CDP) endpoint.
+import { isConversationId } from './desktop_pet.mjs';
 import { readFileSync } from 'node:fs';
 import { loopbackFetch } from './loopback_fetch.mjs';
 import { join } from 'node:path';
@@ -9,9 +10,15 @@ import { readPickerState, resolveInheritedLabel, syncModelPicker } from './model
 import { AGENT_ENTRY_CSS, readAgentState, renderAgentEntry } from './agent_entry.mjs';
 import { createMotionThemes, motionThemes } from './motion_themes.mjs';
 import { EFFORT_BAR_CSS, effortEffects, mountEffortBar, mountOrchestratorSwitch } from './effort_bar.mjs';
+import { BUBBLE_COLOR_CSS, BUBBLE_COLOR_PRESETS, createBubbleColorRuntime } from './bubble_colors.mjs';
+import { TIMELINE_CSS, createTimelineRuntime } from './conversation_timeline.mjs';
+import { LAUNCH_PANEL_CSS, createLaunchPanelRuntime } from './launch_panel.mjs';
+import { INPUT_PET_CSS, PET_SPRITE_SVG, createInputPetRuntime } from './input_pet.mjs';
 import { createUpstreamEffort } from './effort_upstream.mjs';
 import { readCloudTrajectory } from './cloud_telemetry.mjs';
+import { classifyQuotaFailure, createQuotaScheduler } from './quota_scheduler.mjs';
 import { createPresentation, getPresentationScript } from './ui.mjs';
+import { createUsagePresentation } from './usage_ui.mjs';
 
 const { escapeHtml, appearance, cacheView, keepWarmView, contextBreakdown, quotaView, quotaStaleNote, makeRingSvg } = createPresentation();
 
@@ -157,6 +164,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     node._resizeObserver?.disconnect();
     if (node._layoutRaf) cancelAnimationFrame(node._layoutRaf);
     node._layoutRaf = 0;
+    if (node._usageState?.tipTimer) { clearTimeout(node._usageState.tipTimer); node._usageState.tipTimer = null; }
     clearFooterLayout(node);
   };
   // A late legacy injector may recreate its light-DOM strip after migration.
@@ -198,11 +206,11 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
   if (host.getAttribute('translate') !== 'no') host.setAttribute('translate', 'no');
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '145') {
+  if (root.getAttribute('data-deck-ver') !== '154') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '145');
+    root.setAttribute('data-deck-ver', '154');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -213,8 +221,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       'margin-left: 6px',
       'margin-right: 6px',
       'font-size: 12.5px',
-      // Match the promo's Source Han faces, with local-only cross-platform fallbacks.
-      'font-family: "Source Han Sans CN", "思源黑体 CN", "Source Han Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", Arial, sans-serif',
+      // Match Noto Sans SC / Source Han Sans by default, with local-only cross-platform fallbacks.
+      'font-family: var(--agy-font-family, "Noto Sans SC", "Source Han Sans CN", "思源黑体 CN", "Source Han Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", Arial, sans-serif)',
       'font-weight: 400',
       'font-variation-settings: normal',
       'font-variant-ligatures: normal',
@@ -232,14 +240,14 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         .dk-model-sub,
         .dk-model-tiers,
         .dk-model-tip {
-          font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          font-family: "Google Sans Flex", "Google Sans", "Noto Sans SC", "Source Han Sans CN", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
           font-size: 12px; font-weight: 350; line-height: 16px;
           font-variation-settings: "ROND" 0, "slnt" 0, "wdth" 92;
           -webkit-font-smoothing: auto;
         }
         #deck-metrics-strip button.dk-pill[data-el="modelPicker"] {
           display: inline-flex; align-items: center; gap: 4px;
-          height: 28px; max-width: 18em; padding: 0 4px 0 8px; margin-right: 6px; border-radius: 9999px;
+          max-width: 18em; padding: 3px 4px 3px 6px; margin-right: 6px; border-radius: 6px;
           cursor: pointer; white-space: nowrap;
           color: var(--secondary-foreground, var(--foreground, inherit));
         }
@@ -250,10 +258,23 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip button.dk-pill[data-el="modelPicker"] .dk-mp-effort { color: inherit; opacity: 0.7; font-weight: 350; }
         #deck-metrics-strip button.dk-pill[data-el="modelPicker"] .dk-mp-down { width: 14px; height: 14px; flex-shrink: 0; display: block; }
         #deck-metrics-strip button.dk-pill[data-el="modelPicker"]:hover,
-        #deck-metrics-strip button.dk-pill[data-el="modelPicker"]:focus-visible {
+        #deck-metrics-strip button.dk-pill[data-el="modelPicker"]:focus-visible,
+        #deck-metrics-strip button.dk-pill[data-el="modelPicker"][aria-expanded="true"] {
           background: var(--secondary, rgba(128, 128, 128, 0.12));
           color: var(--secondary-foreground, var(--foreground, #0a0a0c));
           outline: none;
+        }
+        :host {
+          --dk-pop-shadow: 0 1px 0 color-mix(in srgb, var(--foreground, #fff) 8%, transparent) inset, 0 16px 36px -10px rgba(0, 0, 0, 0.28), 0 3px 10px -2px rgba(0, 0, 0, 0.16);
+          --dk-pop-anim: dk-pop-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        :host([data-panel-shadow="none"]) { --dk-pop-shadow: none; }
+        :host([data-panel-shadow="subtle"]) { --dk-pop-shadow: 0 4px 12px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06); }
+        :host([data-panel-animation="slow"]) { --dk-pop-anim: dk-pop-in 0.30s cubic-bezier(0.16, 1, 0.3, 1); }
+        :host([data-panel-animation="none"]) { --dk-pop-anim: none; }
+        @keyframes dk-pop-in {
+          from { opacity: 0; transform: translate3d(0, 6px, 0); }
+          to { opacity: 1; transform: translate3d(0, 0, 0); }
         }
         .dk-model-options,
         .dk-model-sub,
@@ -261,11 +282,16 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         .dk-model-tip {
           position: fixed; inset: auto; margin: 0; padding: 4px;
           border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--foreground, #fff) 9%, transparent);
+          border: 1px solid color-mix(in srgb, var(--foreground, #fff) 11%, transparent);
           background: var(--card, rgb(19, 19, 23));
-          backdrop-filter: blur(22px);
-          box-shadow: 0 1px 0 color-mix(in srgb, var(--foreground, #fff) 8%, transparent) inset, 0 20px 44px -12px rgba(0, 0, 0, 0.38), 0 3px 10px -2px rgba(0, 0, 0, 0.28);
+          box-shadow: var(--dk-pop-shadow);
           color: var(--foreground, CanvasText);
+        }
+        .dk-model-options:popover-open,
+        .dk-model-sub:popover-open,
+        .dk-model-tiers:popover-open {
+          will-change: transform, opacity;
+          animation: var(--dk-pop-anim);
         }
         .dk-model-options {
           min-width: 148px; width: max-content; max-width: min(320px, calc(100vw - 12px));
@@ -354,9 +380,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip .dk-grp {
           display: inline-flex;
           align-items: center;
-          /* Popovers are placed by JS relative to their group: context and
-             quota start at the strip's left edge but always reach their own
-             capsule's right edge; the error panel right-aligns to its capsule. */
+          /* Popovers are centered over their own capsule by JS and clamped to
+             the visible container bounds. */
           position: relative;
         }
         #deck-metrics-strip .dk-pill {
@@ -408,11 +433,75 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip .dk-error-diagnostic { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border, #444); white-space: pre-wrap; }
         #deck-metrics-strip .dk-error-diagnostic:empty { display: none; }
         #deck-metrics-strip.dk-hide-error-label [data-el="grpError"] .dk-val,
+        #deck-metrics-strip.dk-hide-update-label [data-el="grpUpdate"] .dk-val,
         #deck-metrics-strip.dk-hide-ctx [data-el="grpCtx"] { display: none; }
+        #deck-metrics-strip [data-el="grpUpdate"] .dk-pill,
+        #deck-metrics-strip [data-el="grpUpdate"] .dk-val,
+        #deck-metrics-strip [data-el="grpUpdate"] .dk-svg { color: light-dark(#2563eb, #60a5fa); }
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="error"], [data-update-state="check-error"]) .dk-pill,
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="error"], [data-update-state="check-error"]) .dk-val,
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="error"], [data-update-state="check-error"]) .dk-svg { color: #e06c75; }
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="updated"], [data-update-state="current"]) .dk-pill,
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="updated"], [data-update-state="current"]) .dk-val,
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="updated"], [data-update-state="current"]) .dk-svg { color: light-dark(#15803d, #4ade80); }
+        #deck-metrics-strip .dk-update-pop { width: 320px; }
+        #deck-metrics-strip .dk-upd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        #deck-metrics-strip .dk-upd-head-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; min-width: 0; font-size: 12.5px; line-height: 1.35; }
+        #deck-metrics-strip .dk-upd-title { font-weight: 600; color: var(--foreground, #ddd); font-variant-numeric: tabular-nums; }
+        #deck-metrics-strip .dk-upd-release-wrap { font-size: 12px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .dk-upd-release-wrap[hidden] { display: none; }
+        #deck-metrics-strip .dk-upd-dismiss { all: unset; display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 6px; color: var(--muted-foreground, #8e8e93); cursor: pointer; }
+        #deck-metrics-strip .dk-upd-dismiss:hover:not(:disabled) { color: var(--foreground, #ddd); background: var(--secondary, rgba(128,128,128,.14)); }
+        #deck-metrics-strip .dk-upd-dismiss:disabled { opacity: .45; cursor: default; }
+        #deck-metrics-strip .dk-upd-dismiss svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+        #deck-metrics-strip .dk-upd-progress { display: none; height: 2px; overflow: hidden; margin-top: 8px; border-radius: 99px; background: color-mix(in srgb, var(--foreground, #ddd) 12%, transparent); }
+        #deck-metrics-strip .dk-upd-progress::before { content: ""; display: block; width: 35%; height: 100%; border-radius: inherit; background: var(--muted-foreground, #8e8e93); animation: dk-upd-progress 1.1s linear infinite alternate; }
+        #deck-metrics-strip [data-el="grpUpdate"]:is([data-update-state="checking"], [data-update-state="updating"]) .dk-upd-progress { display: block; }
+        @keyframes dk-upd-progress { to { transform: translateX(185%); } }
+        @media(prefers-reduced-motion: reduce) { #deck-metrics-strip .dk-upd-progress::before { animation: none; } }
+        #deck-metrics-strip .dk-upd-summary { margin-top: 7px; }
+        #deck-metrics-strip .dk-upd-summary[hidden] { display: none; }
+        #deck-metrics-strip .dk-upd-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 196px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--foreground, #888) 22%, transparent) transparent; }
+        #deck-metrics-strip .dk-upd-list::-webkit-scrollbar { width: 4px; }
+        #deck-metrics-strip .dk-upd-list::-webkit-scrollbar-track { background: transparent; }
+        #deck-metrics-strip .dk-upd-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--foreground, #888) 22%, transparent); border-radius: 99px; }
+        #deck-metrics-strip .dk-upd-item { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+        #deck-metrics-strip .dk-upd-item-title { font-weight: 550; color: var(--foreground, #eee); }
+        #deck-metrics-strip .dk-upd-item-detail { color: var(--muted-foreground, #8e8e93); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        #deck-metrics-strip .dk-upd-status { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--muted-foreground, #a2a2a9); overflow-wrap: anywhere; }
+        #deck-metrics-strip .dk-upd-status:empty { display: none; }
+        #deck-metrics-strip .dk-upd-primary { border: 1px solid transparent; border-radius: 5px; padding: 0 10px; height: 22px; font: inherit; font-size: 12px; font-weight: 500; line-height: 1; color: var(--background, #141414); background: var(--foreground, #ebebeb); cursor: pointer; white-space: nowrap; flex: none; transition: opacity .12s ease, transform .08s ease; }
+        #deck-metrics-strip .dk-upd-primary:hover:not(:disabled) { opacity: .86; }
+        #deck-metrics-strip .dk-upd-primary:active:not(:disabled) { transform: scale(.97); }
+        #deck-metrics-strip .dk-upd-primary:disabled { opacity: .55; cursor: default; }
+        #deck-metrics-strip .dk-upd-primary[hidden] { display: none; }
+        #deck-metrics-strip .dk-upd-link { border: 0; padding: 0; background: transparent; font: inherit; font-size: 12px; color: light-dark(#2563eb, #60a5fa); text-decoration: none; cursor: pointer; }
+        #deck-metrics-strip .dk-upd-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+        #deck-metrics-strip .dk-upd-link[hidden] { display: none; }
+        #deck-metrics-strip .dk-upd-diag-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; }
+        #deck-metrics-strip .dk-upd-diag-links:not(:has(:not([hidden]))) { display: none; }
+        #deck-metrics-strip .dk-upd-copy-status { margin-top: 4px; font-size: 11px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .dk-upd-copy-status:empty { display: none; }
+        #deck-metrics-strip .dk-upd-diag-field { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--foreground, #ddd) 16%, transparent); background: var(--secondary, rgba(128,128,128,.12)); color: inherit; font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+        #deck-metrics-strip .dk-upd-diag-field[hidden] { display: none; }
+        #deck-metrics-strip .dk-upd-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; }
+        #deck-metrics-strip .dk-upd-foot-left { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+        #deck-metrics-strip .dk-upd-toggle,
+        #deck-metrics-strip .dk-upd-check { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0 7px; height: 26px; border-radius: 6px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; transition: background .12s ease, color .12s ease, opacity .12s ease, transform .08s ease; }
+        #deck-metrics-strip .dk-upd-toggle:hover:not(:disabled),
+        #deck-metrics-strip .dk-upd-check:hover:not(:disabled) { background: var(--secondary, rgba(128,128,128,.14)); color: var(--foreground, #ddd); }
+        #deck-metrics-strip .dk-upd-toggle:active:not(:disabled),
+        #deck-metrics-strip .dk-upd-check:active:not(:disabled) { transform: scale(.97); }
+        #deck-metrics-strip .dk-upd-toggle:disabled,
+        #deck-metrics-strip .dk-upd-check:disabled { opacity: .5; cursor: default; }
+        #deck-metrics-strip .dk-upd-toggle[data-active="false"] { opacity: .65; }
+        #deck-metrics-strip .dk-upd-toggle svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+        #deck-metrics-strip .dk-upd-toggle[data-active="true"] .dk-upd-ico-off,
+        #deck-metrics-strip .dk-upd-toggle[data-active="false"] .dk-upd-ico-on { display: none; }
         #deck-metrics-strip[data-context-tone="warning"] [data-k="pillCtx"] { color: #d4940a !important; }
         #deck-metrics-strip[data-context-tone="error"] [data-k="pillCtx"] { color: #e06c75 !important; }
         #deck-metrics-strip .dk-pill-cache { flex: none; font-variant-numeric: tabular-nums; }
-        #deck-metrics-strip .dk-pill-cache::before { content: '·'; margin-inline-end: 4px; }
+        #deck-metrics-strip .dk-pill-cache::before { content: '·'; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin-inline-end: 5px; }
         #deck-metrics-strip .dk-pill-cache[hidden],
         #deck-metrics-strip.dk-hide-cache-hit .dk-pill-cache { display: none; }
         #deck-metrics-strip .dk-speed { padding-left: 2px; font-variant-numeric: tabular-nums; }
@@ -473,6 +562,9 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip.dk-hide-quota [data-el="grpQuota"] {
           display: none;
         }
+        #deck-metrics-strip.dk-hide-usage [data-el="grpUsage"] {
+          display: none;
+        }
         #deck-metrics-strip.dk-hide-all {
           display: none !important;
         }
@@ -499,19 +591,27 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
           position: absolute;
           bottom: calc(100% + 8px);
           left: 0;
-          background: var(--card, rgba(20, 20, 22, 0.97));
-          backdrop-filter: blur(22px);
-          border: 1px solid var(--border, rgba(128, 128, 128, 0.18));
+          background: var(--card, rgb(19, 19, 23));
+          border: 1px solid color-mix(in srgb, var(--foreground, #fff) 11%, transparent);
           border-radius: 10px;
           padding: var(--agy-pad-y, 10px) var(--agy-pad-x, 12px);
           max-width: var(--dk-pop-max-width, calc(100vw - 16px));
           overflow-wrap: anywhere;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03);
+          box-shadow: var(--dk-pop-shadow);
           z-index: 999999;
           color: var(--muted-foreground, #8e8e93);
           font-size: 13.5px;
           line-height: 1.35;
           pointer-events: none;
+        }
+        #deck-metrics-strip .dk-grp:hover .dk-pop,
+        #deck-metrics-strip .dk-grp[data-pinned="true"] .dk-pop,
+        #deck-metrics-strip .dk-grp .dk-pop[popover]:popover-open {
+          will-change: transform, opacity;
+          animation: var(--dk-pop-anim);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          :host { --dk-pop-anim: none; }
         }
         #deck-metrics-strip .dk-grp:hover .dk-pop {
           display: block;
@@ -519,6 +619,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip .dk-grp[data-pinned="true"] .dk-pop { display: block; pointer-events: auto; }
         #deck-metrics-strip[data-pinned] .dk-grp:not([data-pinned="true"]):hover .dk-pop { display: none; }
         #deck-metrics-strip .dk-grp[data-dismissed="true"] .dk-pop { display: none; }
+        #deck-metrics-strip .dk-pop[hidden] { display: none !important; }
         #deck-metrics-strip .dk-grp .dk-pop[popover] { position: fixed; inset: auto; margin: 0; }
         #deck-metrics-strip .dk-grp .dk-pop[popover]:not(:popover-open) { display: none; }
         /* Context Popover (matches plugin UI) */
@@ -796,6 +897,131 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip .dk-list { row-gap: var(--agy-row-gap); }
         #deck-metrics-strip .dk-cache-bar { padding-bottom: var(--agy-section-gap); margin-bottom: var(--agy-section-gap); }
         #deck-metrics-strip .dk-generation { margin-top: var(--agy-section-gap); padding-top: var(--agy-section-gap); }
+        #deck-metrics-strip .generation-avg-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: var(--agy-row-gap); font-size: 13.5px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .generation-avg-row[hidden] { display: none; }
+        #deck-metrics-strip .generation-avg-row > span:last-child { color: color-mix(in srgb, var(--foreground, #18181b) 88%, transparent); font-weight: 500; font-variant-numeric: tabular-nums; }
+        #deck-metrics-strip .conv-usage-block { margin-top: var(--agy-section-gap); padding-top: var(--agy-section-gap); border-top: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.22)) 65%, transparent); font-size: 13.5px; }
+        #deck-metrics-strip .conv-usage-block[hidden] { display: none; }
+        #deck-metrics-strip .conv-usage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+        #deck-metrics-strip .conv-usage-label { color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .conv-usage-total { font-weight: 500; font-variant-numeric: tabular-nums; }
+        #deck-metrics-strip .conv-usage-bar { display: flex; gap: 1px; height: 4px; border-radius: 99px; overflow: hidden; background: rgba(142,142,147,.18); }
+        #deck-metrics-strip .cu-seg { height: 100%; }
+        #deck-metrics-strip .cu-read { background: #93c5fd; }
+        #deck-metrics-strip .cu-uncached { background: #1d4ed8; }
+        #deck-metrics-strip .cu-out { background: #e86a24; }
+        /* Usage Capsule Popover */
+        #deck-metrics-strip .dk-usage-pop { width: 320px; overflow: visible; font-size: 12.5px; }
+        #deck-metrics-strip .dk-usage-pop[data-usage-cols="2"] { width: 620px; }
+        #deck-metrics-strip .dk-usage-scroll { max-height: min(520px, calc(100vh - 96px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; container-type: inline-size; container-name: usage-pop; }
+        #deck-metrics-strip .dk-usage-scroll::-webkit-scrollbar { display: none; }
+        #deck-metrics-strip .dk-usage-panels { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 14px; min-width: 0; }
+        #deck-metrics-strip .dk-usage-pop[data-usage-cols="2"] .dk-usage-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+        #deck-metrics-strip .dk-usage-pop[data-usage-cols="2"] .usage-block[data-usage-block="models"] { padding-left: 14px; border-left: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); }
+        @container usage-pop (width < 480px) {
+          #deck-metrics-strip .dk-usage-pop[data-usage-cols="2"] .dk-usage-panels { grid-template-columns: minmax(0, 1fr); }
+          #deck-metrics-strip .dk-usage-pop[data-usage-cols="2"] .usage-block[data-usage-block="models"] { padding-left: 0; border-left: 0; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); }
+        }
+        #deck-metrics-strip .usage-block[hidden] { display: none; }
+        #deck-metrics-strip .usage-block { display: flex; flex-direction: column; gap: var(--agy-section-gap, 6px); min-width: 0; height: 100%; container-type: inline-size; container-name: usage; font-variant-numeric: tabular-nums; }
+        #deck-metrics-strip .usage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        #deck-metrics-strip .usage-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--foreground, #ebebeb); color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+        #deck-metrics-strip .usage-seg { display: inline-flex; flex-shrink: 0; gap: 2px; padding: 2px; border-radius: 6px; background: color-mix(in srgb, var(--foreground, #ebebeb) 6%, transparent); border: 1px solid color-mix(in srgb, var(--foreground, #ebebeb) 12%, transparent); }
+        #deck-metrics-strip .usage-seg button { padding: 1px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 11.5px; cursor: pointer; }
+        #deck-metrics-strip .usage-seg button:hover, #deck-metrics-strip .usage-seg button[aria-pressed="true"] { color: var(--foreground, #ebebeb); }
+        #deck-metrics-strip .usage-seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--foreground, #ebebeb) 14%, var(--card, #222225)); }
+        #deck-metrics-strip .usage-note, #deck-metrics-strip .usage-foot, #deck-metrics-strip .usage-total > span { font-size: 11.5px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+        #deck-metrics-strip .usage-total { display: flex; flex-direction: column; min-width: 0; }
+        #deck-metrics-strip .usage-total > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #deck-metrics-strip .usage-total > b { overflow: hidden; text-overflow: ellipsis; font-weight: 500; white-space: nowrap; color: var(--foreground, #ebebeb); color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+        #deck-metrics-strip .usage-heat { --usage-cell: 9px; display: flex; justify-content: space-between; gap: 2px; width: 100%; max-width: 100%; margin: auto 0; padding: 14px 2px 2px 2px; overflow: hidden; }
+        #deck-metrics-strip .usage-heat-col { position: relative; flex: none; display: flex; flex-direction: column; gap: 2px; }
+        #deck-metrics-strip .usage-heat-month { position: absolute; left: 0; top: -14px; font-size: 10px; line-height: 12px; white-space: nowrap; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-heat-col:nth-last-child(-n+2) .usage-heat-month { left: auto; right: 0; }
+        #deck-metrics-strip .usage-cell { display: block; flex: none; width: var(--usage-cell, 9px); height: var(--usage-cell, 9px); border-radius: 2px; background: color-mix(in srgb, var(--foreground, #ebebeb) 9%, transparent); }
+        #deck-metrics-strip .usage-heat[data-scale="week"] .usage-cell { height: calc(7 * var(--usage-cell) + 12px); }
+        #deck-metrics-strip .usage-cell[data-level="1"] { background: color-mix(in srgb, #388bfd 30%, transparent); }
+        #deck-metrics-strip .usage-cell[data-level="2"] { background: color-mix(in srgb, #388bfd 52%, transparent); }
+        #deck-metrics-strip .usage-cell[data-level="3"] { background: color-mix(in srgb, #388bfd 76%, transparent); }
+        #deck-metrics-strip .usage-cell[data-level="4"] { background: #388bfd; }
+        #deck-metrics-strip .usage-cell[data-future] { visibility: hidden; }
+        @container usage (width < 580px) { #deck-metrics-strip .usage-heat-col:nth-last-child(n+40) { display: none; } }
+        @container usage (width < 440px) { #deck-metrics-strip .usage-heat-col:nth-last-child(n+27) { display: none; } }
+        @container usage (width < 310px) { #deck-metrics-strip .usage-heat-col:nth-last-child(n+24) { display: none; } }
+        @container usage (width < 260px) { #deck-metrics-strip .usage-heat-col:nth-last-child(n+20) { display: none; } }
+        #deck-metrics-strip .usage-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+        #deck-metrics-strip .usage-foot > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #deck-metrics-strip .usage-legend { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; }
+        #deck-metrics-strip .usage-nav { display: flex; align-items: center; gap: 4px; min-height: 20px; font-size: 11.5px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-nav button[data-usage-shift] { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+        #deck-metrics-strip .usage-nav button[data-usage-shift]:hover:enabled { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
+        #deck-metrics-strip .usage-nav button[data-usage-shift]:disabled { opacity: .35; cursor: default; }
+        #deck-metrics-strip .usage-range { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 5px; font-size: 11.5px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #deck-metrics-strip button.usage-range { gap: 3px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+        #deck-metrics-strip button.usage-range:hover, #deck-metrics-strip button.usage-range[aria-expanded="true"] { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
+        #deck-metrics-strip .usage-range-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #deck-metrics-strip .usage-range-caret { flex: none; font-size: 9px; opacity: .7; transition: transform .14s ease; }
+        #deck-metrics-strip .usage-range[aria-expanded="true"] .usage-range-caret { transform: rotate(180deg); }
+        #deck-metrics-strip .usage-nav-total { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: auto; white-space: nowrap; color: var(--foreground, #ebebeb); color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+        #deck-metrics-strip .usage-bars { display: flex; gap: 3px; height: 72px; margin-bottom: 14px; border-bottom: 1px solid var(--border, rgba(142, 142, 147, 0.24)); }
+        #deck-metrics-strip .usage-bar { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+        #deck-metrics-strip .usage-bar-stack { display: flex; flex-direction: column-reverse; width: 100%; max-width: 16px; min-height: 2px; border-radius: 2px 2px 0 0; overflow: hidden; }
+        #deck-metrics-strip .usage-bar-x { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-size: 9.5px; line-height: 14px; white-space: nowrap; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-models { display: flex; flex-direction: column; gap: var(--agy-row-gap, 4px); }
+        #deck-metrics-strip .usage-model { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; }
+        #deck-metrics-strip .usage-dot { width: 10px; height: 10px; border-radius: 3px; }
+        #deck-metrics-strip .usage-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #deck-metrics-strip .usage-model-share { min-width: 30px; text-align: right; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-model-tokens { min-width: 40px; text-align: right; white-space: nowrap; font-weight: 500; color: var(--foreground, #ebebeb); color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+        #deck-metrics-strip .usage-title[data-usage-tip] { cursor: help; }
+        #deck-metrics-strip .usage-total[data-usage-tip], #deck-metrics-strip .usage-model[data-usage-tip], #deck-metrics-strip .usage-nav-total[data-usage-tip] { border-radius: 4px; transition: background .1s ease; }
+        #deck-metrics-strip .usage-total[data-usage-tip]:hover, #deck-metrics-strip .usage-total[data-usage-tip][data-tip-active],
+        #deck-metrics-strip .usage-model[data-usage-tip]:hover, #deck-metrics-strip .usage-model[data-usage-tip][data-tip-active],
+        #deck-metrics-strip .usage-nav-total[data-usage-tip]:hover, #deck-metrics-strip .usage-nav-total[data-usage-tip][data-tip-active] { background: color-mix(in srgb, var(--foreground, #ebebeb) 6%, transparent); }
+        #deck-metrics-strip .usage-cell[data-usage-tip]:hover, #deck-metrics-strip .usage-cell[data-usage-tip][data-tip-active] { position: relative; z-index: 1; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--foreground, #ebebeb) 72%, transparent); }
+        #deck-metrics-strip .usage-bar[data-usage-tip] { border-radius: 3px 3px 0 0; transition: background .1s ease; }
+        #deck-metrics-strip .usage-bar[data-usage-tip]:hover, #deck-metrics-strip .usage-bar[data-usage-tip][data-tip-active] { background: color-mix(in srgb, var(--foreground, #ebebeb) 7%, transparent); }
+        #deck-metrics-strip .usage-calendar { position: fixed; inset: auto; margin: 0; top: 0; left: 0; z-index: 1000002; box-sizing: border-box; width: 224px; max-width: calc(100vw - 16px); padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: color-mix(in srgb, var(--card, #222225) 97%, var(--background, #141414)); color: var(--foreground, #ebebeb); box-shadow: 0 8px 24px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; font-variant-numeric: tabular-nums; backdrop-filter: blur(8px); }
+        #deck-metrics-strip .usage-calendar[hidden], #deck-metrics-strip .usage-calendar[popover]:not(:popover-open) { display: none; }
+        #deck-metrics-strip .usage-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+        #deck-metrics-strip .usage-cal-title { font-weight: 600; font-size: 12px; color: var(--foreground, #ebebeb); }
+        #deck-metrics-strip .usage-cal-nav { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+        #deck-metrics-strip .usage-cal-nav:hover:enabled { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
+        #deck-metrics-strip .usage-cal-nav:disabled { opacity: .3; cursor: default; }
+        #deck-metrics-strip .usage-cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 3px; text-align: center; font-size: 10px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+        #deck-metrics-strip .usage-cal-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+        #deck-metrics-strip .usage-cal-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--foreground, #ebebeb); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
+        #deck-metrics-strip .usage-cal-month { height: 30px; font-size: 11.5px; }
+        #deck-metrics-strip .usage-cal-cell:hover:enabled { background: color-mix(in srgb, var(--foreground, #ebebeb) 10%, transparent); }
+        #deck-metrics-strip .usage-cal-cell[data-outside] { color: var(--muted-foreground, #8e8e93); opacity: .55; }
+        #deck-metrics-strip .usage-cal-cell[data-in-range] { background: color-mix(in srgb, #388bfd 16%, transparent); }
+        #deck-metrics-strip .usage-cal-cell[data-today] { box-shadow: inset 0 0 0 1px color-mix(in srgb, #388bfd 65%, transparent); }
+        #deck-metrics-strip .usage-cal-cell[data-selected] { background: #388bfd; color: #fff; font-weight: 600; opacity: 1; }
+        #deck-metrics-strip .usage-cal-cell:disabled { opacity: .28; cursor: default; }
+        #deck-metrics-strip .usage-cal-dot { width: 4px; height: 4px; border-radius: 50%; background: #388bfd; margin-top: 2px; flex: none; }
+        #deck-metrics-strip .usage-cal-cell[data-selected] .usage-cal-dot { background: #fff; }
+        #deck-metrics-strip .usage-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); font-size: 10.5px; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-cal-legend { display: inline-flex; align-items: center; gap: 4px; }
+        #deck-metrics-strip .usage-cal-legend .usage-cal-dot { margin-top: 0; }
+        #deck-metrics-strip .usage-cal-today { padding: 2px 6px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); color: var(--foreground, #ebebeb); font: inherit; font-size: 10.5px; cursor: pointer; }
+        #deck-metrics-strip .usage-cal-today:hover:enabled { background: color-mix(in srgb, var(--foreground, #ebebeb) 14%, transparent); }
+        #deck-metrics-strip .usage-cal-today:disabled { opacity: .35; cursor: default; }
+        #deck-metrics-strip .usage-tooltip { position: fixed; inset: auto; margin: 0; top: 0; left: 0; z-index: 1000003; pointer-events: none; box-sizing: border-box; width: max-content; max-width: min(296px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: color-mix(in srgb, var(--card, #222225) 96%, var(--background, #141414)); color: var(--foreground, #ebebeb); box-shadow: 0 6px 20px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; backdrop-filter: blur(8px); }
+        #deck-metrics-strip .usage-tooltip[hidden], #deck-metrics-strip .usage-tooltip[popover]:not(:popover-open) { display: none; }
+        #deck-metrics-strip .usage-tip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+        #deck-metrics-strip .usage-tip-title { font-weight: 600; color: var(--foreground, #ebebeb); white-space: nowrap; }
+        #deck-metrics-strip .usage-tip-meta { font-size: 11px; color: var(--muted-foreground, #8e8e93); white-space: nowrap; }
+        #deck-metrics-strip .usage-tip-total { margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--foreground, #ebebeb); }
+        #deck-metrics-strip .usage-tip-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); }
+        #deck-metrics-strip .usage-tip-rows:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+        #deck-metrics-strip .usage-tip-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        #deck-metrics-strip .usage-tip-k { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .usage-tip-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+        #deck-metrics-strip .usage-tip-v { flex: none; font-weight: 500; color: color-mix(in srgb, var(--foreground, #ebebeb) 92%, transparent); white-space: nowrap; }
+        #deck-metrics-strip .usage-tip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); font-size: 10.5px; color: var(--muted-foreground, #8e8e93); overflow-wrap: anywhere; }
+        #deck-metrics-strip .usage-tip-prose { color: color-mix(in srgb, var(--foreground, #ebebeb) 90%, transparent); overflow-wrap: anywhere; }
         #deck-metrics-strip [data-generation-block]:not([hidden]) + [data-turn-metrics-block] { border-top: 0; padding-top: 0; margin-top: var(--agy-section-gap); }
         #deck-metrics-strip .generation-heading { margin-bottom: var(--agy-row-gap); }
         #deck-metrics-strip .dk-q-group { margin: 0; }
@@ -891,6 +1117,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
             ${presentation.generationMarkup()}
           </div>
           ${presentation.turnMetricsMarkup('dk-generation')}
+          ${presentation.conversationUsageMarkup()}
           </div>
         </div>
       </div>
@@ -909,6 +1136,21 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         </button>
         <div class="dk-pop dk-quota-pop" data-el="quotaPop"></div>
       </div>
+      <!-- Optional Usage Capsule + Popover -->
+      <div class="dk-grp" data-el="grpUsage" hidden>
+        <button type="button" class="dk-pill dk-pill-usage" aria-expanded="false">
+          <svg class="dk-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V11"/><path d="M12 19V5"/><path d="M19 19V14"/></svg>
+          <span class="dk-val" data-k="pillUsage">--</span>
+        </button>
+        <div class="dk-pop dk-usage-pop" data-el="usagePop" hidden>
+          <div class="dk-usage-scroll" data-el="usageScroll">
+            <div class="dk-panel-content dk-usage-panels">
+              <div class="usage-block" data-usage-block="activity" hidden></div>
+              <div class="usage-block" data-usage-block="models" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="dk-grp" data-el="grpError" data-alert-mode="none" hidden>
         <button type="button" class="dk-pill" aria-expanded="false">
           <svg class="dk-svg" data-alert-icon="error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
@@ -921,6 +1163,45 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
           <div class="dk-error-diagnostic" data-request-error="diagnostic"></div>
         </div>
       </div>
+      <!-- Update Reminder Capsule + Popover (logically rightmost) -->
+      <div class="dk-grp" data-el="grpUpdate" data-update-state="none" hidden>
+        <button type="button" class="dk-pill dk-pill-update" aria-expanded="false">
+          <svg class="dk-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16V8"/><path d="m8.5 11.5 3.5-3.5 3.5 3.5"/></svg>
+          <span class="dk-val" data-k="pillUpdate"></span>
+        </button>
+        <div class="dk-pop dk-update-pop" data-el="updatePop">
+          <div class="dk-panel-content">
+            <div class="dk-upd-head">
+              <div class="dk-upd-head-main">
+                <span class="dk-upd-title" data-upd="title"></span>
+                <span class="dk-upd-release-wrap" data-upd="release-wrap" hidden>(<a class="dk-upd-link" data-upd="release" target="_blank" rel="noopener noreferrer">Release</a>)</span>
+              </div>
+              <button type="button" class="dk-upd-dismiss" data-upd="dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </div>
+            <div class="dk-upd-progress" aria-hidden="true"></div>
+            <div class="dk-upd-summary" data-upd="summary" hidden>
+              <ul class="dk-upd-list" data-upd="summary-list"></ul>
+            </div>
+            <div class="dk-upd-status" data-upd="status"></div>
+            <div class="dk-upd-diag-links">
+              <a class="dk-upd-link" data-upd="release-fallback" target="_blank" rel="noopener noreferrer" hidden></a>
+              <button type="button" class="dk-upd-link" data-upd="copy-diagnostics" hidden></button>
+              <button type="button" class="dk-upd-link" data-upd="copy-prompt" hidden></button>
+            </div>
+            <div class="dk-upd-copy-status" data-upd="copy-status"></div>
+            <textarea class="dk-upd-diag-field" data-upd="diagnostics" rows="5" readonly hidden></textarea>
+            <div class="dk-upd-foot">
+              <div class="dk-upd-foot-left">
+                <button type="button" class="dk-upd-toggle" data-upd="notify" data-active="true" aria-pressed="true"><span data-upd="notify-label"></span><svg class="dk-upd-ico-on" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><svg class="dk-upd-ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                <button type="button" class="dk-upd-check" data-upd="check"></button>
+              </div>
+              <button type="button" class="dk-upd-primary" data-upd="update" hidden></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="usage-tooltip" data-el="usageTip" role="tooltip" hidden></div>
+      <div class="usage-calendar" data-el="usageCal" role="dialog" aria-modal="false" hidden></div>
     `;
 
     // Only native layout integration stays outside the shadow boundary.
@@ -1004,12 +1285,14 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         const pop = pinned.querySelector('.dk-pop');
         if (useTopLayer && pop.matches(':popover-open')) pop.hidePopover();
       }
+      root._hideUsageOverlays?.();
       root._pinnedGroup = null;
       root.removeAttribute('data-pinned');
     };
     root._layoutPopovers = (grp = root._pinnedGroup || root.querySelector('.dk-grp:hover')) => {
-      const pop = grp && !grp.hidden && !grp.dataset.dismissed && !root.classList.contains('dk-hide-all')
+      const candidate = grp && !grp.hidden && !grp.dataset.dismissed && !root.classList.contains('dk-hide-all')
         ? grp.querySelector('.dk-pop') : null;
+      const pop = candidate && !candidate.hidden ? candidate : null;
       // Composer strips can sit in a stacking context below sibling overlays
       // such as the native Queued Messages tray or sidebar composer. Promote
       // the open panel into the browser's top layer so it renders above them.
@@ -1040,17 +1323,17 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       const width = pop?.getBoundingClientRect().width;
       if (!width) return;
       const pill = grp.querySelector('.dk-pill').getBoundingClientRect();
-      const firstGrp = [...root.querySelectorAll('.dk-grp')].find(node => !node.hidden && node.getBoundingClientRect().width > 0);
-      const stripLeft = (firstGrp || root).getBoundingClientRect().left;
-      let left = Math.max(stripLeft, pill.right - width);
-      left = Math.max(minLeft, Math.min(left, maxRight - width));
-      pop.style.left = (useTopLayer ? left : left - grp.getBoundingClientRect().left) + 'px';
+      const centeredLeft = pill.left + (pill.width - width) / 2;
+      const left = Math.max(minLeft, Math.min(centeredLeft, maxRight - width));
+      pop.style.left = Math.round(useTopLayer ? left : left - grp.getBoundingClientRect().left) + 'px';
       if (useTopLayer) pop.style.bottom = (innerHeight - pill.top + 8) + 'px';
     };
     for (const grp of groups) {
       grp.addEventListener('mouseenter', () => {
         root._refreshCacheTooltip?.();
         grp.removeAttribute('data-dismissed');
+        const pop = grp.querySelector('.dk-pop');
+        if (pop?.hidden) return;
         if (!root._pinnedGroup || root._pinnedGroup === grp) grp.querySelector('.dk-pill').setAttribute('aria-expanded', 'true');
         root._layoutPopovers(root._pinnedGroup || grp);
       });
@@ -1068,6 +1351,11 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       grp.querySelector('.dk-pill').addEventListener('click', (event) => {
         event.stopPropagation();
         root._refreshCacheTooltip?.();
+        if (grp.dataset.el === 'grpQuota') {
+          try { window.__agyCapsuleQuotaManualRefresh?.(); } catch {}
+        }
+        const pop = grp.querySelector('.dk-pop');
+        if (pop?.hidden) return;
         const wasPinned = root._pinnedGroup === grp;
         closePinned();
         if (wasPinned) {
@@ -1083,6 +1371,302 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         }
       });
     }
+    root._updateUi = { copyState: '', copyKind: '', copiedInstallKey: '', copyRequest: 0, latestData: null, latestLabels: null };
+    const grpUpdateInit = root.querySelector('[data-el="grpUpdate"]');
+    if (grpUpdateInit) {
+      const updGet = name => grpUpdateInit.querySelector(`[data-upd="${name}"]`);
+      const copyUpdateFailure = async (kind) => {
+        const ui = root._updateUi;
+        const u = ui.latestData;
+        const t = ui.latestLabels || {};
+        const install = u?.install;
+        const upd = u?.update;
+        if (!install || install.status !== 'error' || !upd) return;
+        const req = ++ui.copyRequest;
+        const installKey = JSON.stringify(install);
+        const { step = 'footer-request', code, path, restored } = install.diagnostics || {};
+        const diagnostics = 'agy-capsule update diagnostics\n' + JSON.stringify({
+          system: u.diagnosticSystem, currentVersion: upd.currentVersion, targetVersion: upd.latestVersion,
+          reason: install.reason, step, code, path, restored,
+        }, null, 2);
+        let text = diagnostics;
+        if (kind === 'prompt') {
+          const script = u.diagnosticSystem?.startsWith('win32') ? 'update.bat' : 'sh update.sh';
+          const prompt = (t.versionUpdatePrompt || '')
+            .replace('{release}', upd.releaseUrl || u.releasesUrl || '')
+            .replace('{script}', script);
+          const handoff = install.reason === 'locked' ? (t.versionPromptLocked || '').replace('{script}', script) : '';
+          text = [prompt, handoff, diagnostics].filter(Boolean).join('\n\n');
+        }
+        let nextState = 'copied';
+        try { await navigator.clipboard.writeText(text); }
+        catch { nextState = 'manual'; }
+        if (req !== ui.copyRequest) return;
+        ui.copiedInstallKey = installKey;
+        ui.copyKind = kind;
+        ui.copyState = nextState;
+        root._renderUpdateCopy?.(text);
+      };
+      updGet('update')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const state = grpUpdateInit.dataset.updateState;
+        const u = root._updateUi.latestData;
+        if (state === 'check-error') window.__agyCapsuleUpdateAction?.({ type: 'check' });
+        else if (u?.update?.latestVersion) window.__agyCapsuleUpdateAction?.({ type: 'install', version: u.update.latestVersion });
+      });
+      updGet('dismiss')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = root._updateUi.latestData;
+        window.__agyCapsuleUpdateAction?.({ type: 'dismiss', version: u?.update?.latestVersion || '' });
+        closePinned(true);
+      });
+      updGet('check')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.__agyCapsuleUpdateAction?.({ type: 'check' });
+      });
+      updGet('notify')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const enabled = root._updateUi.latestData?.notifyUpdates === true;
+        window.__agyCapsuleUpdateAction?.({ type: 'toggleNotify', enabled: !enabled });
+      });
+      updGet('copy-diagnostics')?.addEventListener('click', (e) => { e.stopPropagation(); void copyUpdateFailure('diagnostics'); });
+      updGet('copy-prompt')?.addEventListener('click', (e) => { e.stopPropagation(); void copyUpdateFailure('prompt'); });
+    }
+    const usageUi = createUsagePresentation(presentation.formatTokens, presentation.escapeHtml);
+    const usageState = root._usageState = {
+      ui: usageUi, scale: 'day', period: 'day', anchor: null, calendarOpen: false, calendarCursor: null,
+      keys: { activity: '', models: '' }, tipTarget: null, tipPending: null, tipTimer: null, data: null, prefs: null, language: 'en',
+    };
+    const usagePopEl = root.querySelector('[data-el="usagePop"]');
+    const usageScrollEl = root.querySelector('[data-el="usageScroll"]');
+    const usageTipEl = root.querySelector('[data-el="usageTip"]');
+    const usageCalEl = root.querySelector('[data-el="usageCal"]');
+    if (useTopLayer) {
+      if (usageTipEl) usageTipEl.popover = 'manual';
+      if (usageCalEl) usageCalEl.popover = 'manual';
+    }
+    const clearUsageTipTimer = () => {
+      if (usageState.tipTimer) { clearTimeout(usageState.tipTimer); usageState.tipTimer = null; }
+      usageState.tipPending = null;
+    };
+    const hideUsageTip = () => {
+      clearUsageTipTimer();
+      if (usageState.tipTarget) {
+        usageState.tipTarget.removeAttribute('data-tip-active');
+        usageState.tipTarget = null;
+      }
+      if (usageTipEl) {
+        if (useTopLayer && usageTipEl.matches(':popover-open')) usageTipEl.hidePopover();
+        usageTipEl.hidden = true;
+      }
+    };
+    const positionUsageTip = (target) => {
+      if (!usageTipEl || usageTipEl.hidden) return;
+      const anchor = target.getBoundingClientRect();
+      const box = usageTipEl.getBoundingClientRect();
+      const pad = 8, gap = 8;
+      const vw = window.innerWidth || 320, vh = window.innerHeight || 500;
+      let top = anchor.top - box.height - gap;
+      if (top < pad && anchor.bottom + gap + box.height <= vh - pad) top = anchor.bottom + gap;
+      top = Math.max(pad, Math.min(vh - box.height - pad, top));
+      let left = anchor.left + anchor.width / 2 - box.width / 2;
+      left = Math.max(pad, Math.min(vw - box.width - pad, left));
+      usageTipEl.style.left = Math.round(left) + 'px';
+      usageTipEl.style.top = Math.round(top) + 'px';
+    };
+    const showUsageTip = (target) => {
+      if (!usageTipEl) return;
+      const raw = target.getAttribute('data-usage-tip');
+      if (!raw) { hideUsageTip(); return; }
+      if (usageState.tipTarget !== target) {
+        if (usageState.tipTarget) usageState.tipTarget.removeAttribute('data-tip-active');
+        usageState.tipTarget = target;
+        target.setAttribute('data-tip-active', '');
+        usageTipEl.innerHTML = usageUi.tooltipHtml(raw);
+      }
+      usageTipEl.hidden = false;
+      if (useTopLayer && !usageTipEl.matches(':popover-open')) usageTipEl.showPopover();
+      positionUsageTip(target);
+    };
+    const scheduleUsageTip = (target) => {
+      if (usageState.prefs?.usageTooltipDelay !== true) {
+        clearUsageTipTimer();
+        showUsageTip(target);
+        return;
+      }
+      if (target === usageState.tipTarget && usageTipEl && !usageTipEl.hidden) {
+        positionUsageTip(target);
+        return;
+      }
+      if (target === usageState.tipPending) return;
+      hideUsageTip();
+      usageState.tipPending = target;
+      usageState.tipTimer = setTimeout(() => {
+        usageState.tipTimer = null;
+        if (usageState.tipPending === target) {
+          usageState.tipPending = null;
+          showUsageTip(target);
+        }
+      }, 1000);
+    };
+    const positionUsageCal = () => {
+      const anchor = usagePopEl?.querySelector('[data-usage-calendar-toggle]');
+      if (!usageCalEl || usageCalEl.hidden || !anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const box = usageCalEl.getBoundingClientRect();
+      const pad = 8, gap = 6;
+      const vw = window.innerWidth || 320, vh = window.innerHeight || 500;
+      let top = rect.bottom + gap;
+      if (top + box.height > vh - pad && rect.top - gap - box.height >= pad) top = rect.top - box.height - gap;
+      top = Math.max(pad, Math.min(vh - box.height - pad, top));
+      let left = rect.left;
+      left = Math.max(pad, Math.min(vw - box.width - pad, left));
+      usageCalEl.style.left = Math.round(left) + 'px';
+      usageCalEl.style.top = Math.round(top) + 'px';
+    };
+    const renderUsageCal = () => {
+      if (!usageCalEl) return;
+      if (!usageState.calendarOpen || !usageState.data || usageState.prefs?.showModelUsage !== true || usageState.period === 'month') {
+        if (useTopLayer && usageCalEl.matches(':popover-open')) usageCalEl.hidePopover();
+        usageCalEl.hidden = true;
+        return;
+      }
+      usageCalEl.innerHTML = usageUi.calendarHtml(usageState.data, {
+        today: usageUi.localDay(Date.now()),
+        period: usageState.period,
+        anchor: usageState.anchor,
+        cursor: usageState.calendarCursor,
+        language: usageState.language,
+      });
+      usageCalEl.hidden = false;
+      if (useTopLayer && !usageCalEl.matches(':popover-open')) usageCalEl.showPopover();
+      positionUsageCal();
+    };
+    const closeUsageCal = (redraw = true) => {
+      if (!usageState.calendarOpen) return;
+      usageState.calendarOpen = false;
+      usageState.calendarCursor = null;
+      if (usageCalEl) {
+        if (useTopLayer && usageCalEl.matches(':popover-open')) usageCalEl.hidePopover();
+        usageCalEl.hidden = true;
+      }
+      if (redraw) root._renderUsagePanels?.();
+    };
+    root._hideUsageOverlays = () => {
+      hideUsageTip();
+      closeUsageCal(false);
+    };
+    root._renderUsagePanels = () => {
+      if (!usagePopEl) return;
+      const showActivity = usageState.prefs?.showUsageActivity === true;
+      const showModels = usageState.prefs?.showModelUsage === true;
+      const hasPop = showActivity || showModels;
+      usagePopEl.hidden = !hasPop;
+      usagePopEl.dataset.usageCols = showActivity && showModels ? '2' : '1';
+      if (!hasPop) {
+        hideUsageTip();
+        closeUsageCal(false);
+        return;
+      }
+      if (!showModels) closeUsageCal(false);
+      const common = { today: usageUi.localDay(Date.now()), language: usageState.language };
+      const views = {
+        activity: { ...common, scale: usageState.scale },
+        models: { ...common, period: usageState.period, anchor: usageState.anchor, calendarOpen: usageState.calendarOpen, showUnread: !showActivity },
+      };
+      for (const [name, enabled] of [['activity', showActivity], ['models', showModels]]) {
+        const block = usagePopEl.querySelector(`[data-usage-block="${name}"]`);
+        if (!block) continue;
+        if (block.hidden === enabled) block.hidden = !enabled;
+        if (!enabled) continue;
+        const key = JSON.stringify([usageState.data, views[name]]);
+        if (key === usageState.keys[name]) continue;
+        usageState.keys[name] = key;
+        hideUsageTip();
+        block.innerHTML = name === 'activity'
+          ? usageUi.activityHtml(usageState.data, views.activity)
+          : usageUi.modelsHtml(usageState.data, views.models);
+      }
+      if (usageState.calendarOpen) renderUsageCal();
+    };
+    usageCalEl?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const calControl = event.target?.closest?.('[data-usage-cal-nav], [data-usage-cal-pick], [data-usage-cal-today]');
+      if (!calControl || calControl.disabled) return;
+      const today = usageUi.localDay(Date.now());
+      const earliest = (usageState.data?.days || []).find(item => item?.date && item.date <= today)?.date || '2000-01-01';
+      if (calControl.dataset.usageCalNav) {
+        const delta = Number(calControl.dataset.usageCalNav) || 0;
+        if (usageState.period === 'week') {
+          const maxYear = Number(today.slice(0, 4));
+          const minYear = Math.min(maxYear, Number(earliest.slice(0, 4)));
+          const cur = Number(String(usageState.calendarCursor || (usageState.anchor || today).slice(0, 4)).slice(0, 4));
+          usageState.calendarCursor = String(Math.max(minYear, Math.min(maxYear, cur + delta)));
+        } else {
+          const maxYm = today.slice(0, 7);
+          const minYm = earliest.slice(0, 7) < maxYm ? earliest.slice(0, 7) : maxYm;
+          const cur = usageState.calendarCursor || (usageState.anchor || today).slice(0, 7);
+          const next = usageUi.addMonths(cur, delta);
+          usageState.calendarCursor = next > maxYm ? maxYm : next < minYm ? minYm : next;
+        }
+        renderUsageCal();
+        return;
+      }
+      if (calControl.dataset.usageCalPick) {
+        const picked = calControl.dataset.usageCalPick;
+        usageState.anchor = picked >= today ? null : picked;
+        closeUsageCal(false);
+        root._renderUsagePanels();
+        return;
+      }
+      if ('usageCalToday' in calControl.dataset) {
+        usageState.anchor = null;
+        closeUsageCal(false);
+        root._renderUsagePanels();
+      }
+    });
+    usagePopEl?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const control = event.target?.closest?.('[data-usage-scale], [data-usage-period], [data-usage-shift], [data-usage-calendar-toggle]');
+      if (!control || control.disabled) {
+        if (usageState.calendarOpen) closeUsageCal();
+        return;
+      }
+      if ('usageCalendarToggle' in control.dataset) {
+        if (usageState.calendarOpen) closeUsageCal();
+        else if (usageState.data && usageState.prefs?.showModelUsage === true && usageState.period !== 'month') {
+          hideUsageTip();
+          const today = usageUi.localDay(Date.now());
+          const effective = usageState.anchor || today;
+          usageState.calendarOpen = true;
+          usageState.calendarCursor = usageState.period === 'week' ? effective.slice(0, 4) : effective.slice(0, 7);
+          root._renderUsagePanels();
+          renderUsageCal();
+        }
+        return;
+      }
+      const { usageScale: scale, usagePeriod: period, usageShift: shift } = control.dataset;
+      if (scale) usageState.scale = scale;
+      if (period) { usageState.period = period; usageState.anchor = null; closeUsageCal(false); }
+      if (shift) {
+        const today = usageUi.localDay(Date.now());
+        const next = usageUi.stepAnchor(usageState.anchor || today, usageState.period, Number(shift), today);
+        usageState.anchor = next >= today ? null : next;
+        closeUsageCal(false);
+      }
+      root._renderUsagePanels();
+      root._layoutPopovers();
+    });
+    usagePopEl?.addEventListener('pointerover', (event) => {
+      const target = event.target?.closest?.('[data-usage-tip]');
+      if (target) scheduleUsageTip(target);
+      else hideUsageTip();
+    });
+    usagePopEl?.addEventListener('pointerleave', hideUsageTip);
+    usageScrollEl?.addEventListener('scroll', () => {
+      hideUsageTip();
+      if (usageState.calendarOpen) closeUsageCal();
+    }, { passive: true });
     root._onOutsideClick = (event) => { if (!event.composedPath().includes(root)) closePinned(); };
     root._onEscape = (event) => {
       if (event.key !== 'Escape') return;
@@ -1156,10 +1740,188 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
   const now = Date.now();
   const alerts = presentation.renderAlerts(root, { ...d.contextData, requestError: d.requestError, turnQueue: d.turnQueue }, d.prefs, labels, now, cancelBtnVisible || !!d.turnQueue?.hasPendingPlanner);
   root.querySelector('[data-el="grpQuota"]').hidden = (!!childAnchor && !sideFooter) || d.cloudPaygo || d.hideQuota;
+  const grpUsage = root.querySelector('[data-el="grpUsage"]');
+  const showUsageCapsule = !(!!childAnchor && !sideFooter) && d.prefs?.showUsageCapsule === true;
+  if (grpUsage) {
+    grpUsage.hidden = !showUsageCapsule;
+    const uState = root._usageState;
+    if (uState) {
+      uState.data = d.usageData ?? null;
+      uState.prefs = d.prefs || null;
+      uState.language = root.dataset.language || d.prefs?.language || 'en';
+      if (showUsageCapsule) {
+        const pillUsageText = uState.data && Array.isArray(uState.data.days)
+          ? presentation.formatTokens(uState.ui.usageTotals(uState.data, uState.ui.localDay(now)).today)
+          : '--';
+        const pillUsageEl = root.querySelector('[data-k="pillUsage"]');
+        if (pillUsageEl && pillUsageEl.textContent !== pillUsageText) pillUsageEl.textContent = pillUsageText;
+        const usagePill = grpUsage.querySelector('.dk-pill');
+        usagePill?.setAttribute('aria-label', labels.usageCapsule + (pillUsageText !== '--' ? ': ' + pillUsageText : ''));
+        root._renderUsagePanels?.();
+      } else {
+        root._hideUsageOverlays?.();
+      }
+    }
+  }
   if (childAnchor) host.hidden = !alerts.visible && childContext.hidden && !showPillSpeed && root.querySelector('[data-el="childModel"]').hidden
-    && root.querySelector('[data-el="grpQuota"]').hidden;
+    && root.querySelector('[data-el="grpQuota"]').hidden && (!grpUsage || grpUsage.hidden);
   if (childAnchor) host.style.display = host.hidden ? 'none' : sideFooter ? 'contents' : 'block';
-  if (root._pinnedGroup?.hidden) root._closePinned();
+  const grpUpdate = root.querySelector('[data-el="grpUpdate"]');
+  let updateCapsuleVisible = false;
+  if (grpUpdate) {
+    const u = !childAnchor ? d.updateState : null;
+    const uUi = root._updateUi;
+    if (uUi) { uUi.latestData = u; uUi.latestLabels = labels; }
+    const showUpdate = Boolean(u?.update);
+    const install = u?.install || null;
+    const checkResult = u?.checkResult || null;
+    const uState = showUpdate ? (install?.status || 'available')
+      : u?.checking ? 'checking'
+      : checkResult?.status === 'error' ? 'check-error'
+      : checkResult?.status === 'current' ? 'current' : '';
+    updateCapsuleVisible = Boolean(!childAnchor && uState);
+    grpUpdate.hidden = !updateCapsuleVisible;
+    grpUpdate.dataset.updateState = uState || 'none';
+    if (updateCapsuleVisible) {
+      const updGet = name => grpUpdate.querySelector(`[data-upd="${name}"]`);
+      const setTxt = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
+      const busy = ['updating', 'updated'].includes(install?.status);
+      const installFailed = uState === 'error';
+      const checkFailed = uState === 'check-error';
+      const lang = root.dataset.language || d.prefs?.language || 'en';
+      const rateLimitMsg = retryAt => {
+        if (!Number.isFinite(retryAt)) return labels.versionRateLimit || '';
+        const time = new Intl.DateTimeFormat(lang, {
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        }).format(retryAt);
+        return (labels.versionRateLimitUntil || '').replace('{time}', time);
+      };
+      const pillText = uState === 'updating' ? (labels.versionUpdating || 'Updating…')
+        : uState === 'updated' ? (labels.versionUpdate || 'Updated')
+        : uState === 'checking' ? (labels.versionChecking || 'Checking…')
+        : uState === 'check-error' ? (labels.versionCheckFailed || 'Check failed')
+        : uState === 'error' ? (labels.versionUpdateFailed || 'Update failed')
+        : uState === 'current' ? (labels.versionUpToDate || 'Up to date')
+        : ('v' + (u.update?.latestVersion || ''));
+      setTxt(grpUpdate.querySelector('[data-k="pillUpdate"]'), pillText);
+      const updPill = grpUpdate.querySelector('.dk-pill');
+      const downloadFailed = ['timeout', 'download', 'redirect'].includes(install?.reason);
+      const titleText = ({
+        checking: labels.versionChecking,
+        current: labels.versionUpToDate,
+        'check-error': labels.versionCheckFailed,
+        updating: labels.versionUpdating,
+        updated: labels.versionUpdated,
+        error: downloadFailed ? labels.versionDownloadFailed : labels.versionUpdateFailed,
+        available: showUpdate ? `${u.update.currentVersion} → ${u.update.latestVersion}` : '',
+      })[uState] || '';
+      setTxt(updGet('title'), titleText);
+      updPill?.setAttribute('aria-label', titleText || pillText);
+      const summaryBox = updGet('summary');
+      const summaryList = updGet('summary-list');
+      const summaryMap = u.update?.releaseSummary;
+      const summaryItems = summaryMap && typeof summaryMap === 'object'
+        ? (lang === 'zh-TW' ? (summaryMap['zh-TW'] || summaryMap.zh || summaryMap.default || summaryMap.en)
+          : String(lang).startsWith('zh') ? (summaryMap.zh || summaryMap['zh-TW'] || summaryMap.default || summaryMap.en)
+          : (summaryMap.en || summaryMap.default || summaryMap.zh || summaryMap['zh-TW'])) || []
+        : [];
+      const showSummary = Boolean(showUpdate && Array.isArray(summaryItems) && summaryItems.length > 0);
+      if (summaryBox && summaryList) {
+        summaryBox.hidden = !showSummary;
+        if (showSummary) {
+          const html = summaryItems.map(item => {
+            const titlePart = item.title ? `<span class="dk-upd-item-title">${escapeHtml(item.title)}</span>` : '';
+            const detailPart = item.detail ? `<span class="dk-upd-item-detail">${escapeHtml(item.detail)}</span>` : '';
+            return `<li class="dk-upd-item">${titlePart}${detailPart}</li>`;
+          }).join('');
+          if (summaryList.innerHTML !== html) summaryList.innerHTML = html;
+        }
+      }
+      const updateErrorMap = {
+        busy: labels.versionUpdateBusy, timeout: labels.versionUpdateTimeout, releaseChanged: labels.versionUpdateChanged,
+        releaseCheck: labels.versionUpdateRelease, download: labels.versionUpdateDownload, redirect: labels.versionUpdateRedirect,
+        size: labels.versionUpdateSize, archive: labels.versionUpdateArchive, version: labels.versionUpdateArchive,
+        incomplete: labels.versionUpdateArchive, notInstalled: labels.versionUpdateNotInstalled,
+        permission: labels.versionUpdatePermission, locked: labels.versionUpdateLocked, pathConflict: labels.versionUpdatePathConflict,
+        recovery: labels.versionUpdateRecovery, sidecar: labels.versionSidecar,
+      };
+      const installReason = install?.reason === 'rateLimit' ? rateLimitMsg(install.retryAt) : (updateErrorMap[install?.reason] || labels.versionUpdateInstall);
+      const restored = install?.diagnostics?.restored === true ? ' ' + (labels.versionUpdateRestored || '') : '';
+      const checkLimited = checkFailed && checkResult?.reason === 'rateLimit';
+      const checkReason = checkLimited ? rateLimitMsg(checkResult.retryAt) : ({
+        timeout: labels.versionTimeout, noRelease: labels.versionNoRelease,
+        invalidRelease: labels.versionInvalidRelease, localVersion: labels.versionLocalMissing, sidecar: labels.versionSidecar,
+        http: (labels.versionHttp || '').replace('{status}', checkResult?.httpStatus),
+      }[checkResult?.reason] || labels.versionNetwork);
+      setTxt(updGet('status'), checkFailed ? checkReason : installFailed ? installReason + restored : '');
+      const updBtn = updGet('update');
+      if (updBtn) {
+        updBtn.hidden = !checkFailed && !['available', 'updating', 'error'].includes(uState);
+        updBtn.disabled = busy;
+        setTxt(updBtn, uState === 'updating' ? labels.versionUpdating : (checkFailed || installFailed) ? labels.versionRetry : labels.versionUpdate);
+      }
+      const relWrap = updGet('release-wrap');
+      const relLink = updGet('release');
+      const relFallback = updGet('release-fallback');
+      const linkUrl = checkLimited ? (u.releasesUrl || '') : (uState === 'available' || installFailed) ? (u.update?.releaseUrl || '') : '';
+      const inlineLink = Boolean(uState === 'available' && linkUrl);
+      if (relWrap && relLink) {
+        relWrap.hidden = !inlineLink;
+        setTxt(relLink, 'Release');
+        if (inlineLink) relLink.href = linkUrl;
+        else relLink.removeAttribute('href');
+      }
+      if (relFallback) {
+        const showFallback = Boolean(linkUrl && !inlineLink);
+        relFallback.hidden = !showFallback;
+        setTxt(relFallback, (checkLimited || installFailed) ? labels.versionUpdateManual : labels.versionRelease);
+        if (showFallback) relFallback.href = linkUrl;
+        else relFallback.removeAttribute('href');
+      }
+      const dismissBtn = updGet('dismiss');
+      if (dismissBtn) {
+        dismissBtn.disabled = busy || u.checking === true;
+        dismissBtn.setAttribute('aria-label', uState === 'available' ? (labels.versionDismiss || 'Not now') : (labels.versionClose || 'Dismiss'));
+      }
+      const notifyBtn = updGet('notify');
+      if (notifyBtn) {
+        notifyBtn.disabled = busy;
+        setTxt(updGet('notify-label'), labels.notifyUpdates || 'Update alerts');
+        notifyBtn.title = labels.notifyUpdatesHelp || '';
+        notifyBtn.dataset.active = String(u.notifyUpdates === true);
+        notifyBtn.setAttribute('aria-pressed', String(u.notifyUpdates === true));
+      }
+      const checkBtn = updGet('check');
+      if (checkBtn) {
+        checkBtn.disabled = u.checking === true || busy;
+        setTxt(checkBtn, labels[u.checking ? 'versionChecking' : 'versionCheck'] || 'Check updates');
+      }
+      const copyBtn = updGet('copy-diagnostics');
+      const promptBtn = updGet('copy-prompt');
+      if (copyBtn) { copyBtn.hidden = !installFailed; setTxt(copyBtn, labels.versionCopyDiagnostics || ''); }
+      if (promptBtn) { promptBtn.hidden = !installFailed; setTxt(promptBtn, labels.versionCopyPrompt || ''); }
+      const installKey = install ? JSON.stringify(install) : '';
+      if (uUi && (!installFailed || uUi.copiedInstallKey !== installKey)) uUi.copyState = '';
+      root._renderUpdateCopy = (manualText) => {
+        const copyStatus = updGet('copy-status');
+        const diagField = updGet('diagnostics');
+        const st = uUi?.copyState || '';
+        const copiedMsg = uUi?.copyKind === 'prompt' ? labels.versionPromptCopied : labels.versionDiagnosticsCopied;
+        setTxt(copyStatus, st === 'copied' ? (copiedMsg || '') : st === 'manual' ? (labels.versionDiagnosticsManual || '') : '');
+        if (diagField) {
+          diagField.hidden = st !== 'manual';
+          if (diagField.hidden) diagField.value = '';
+          else if (typeof manualText === 'string') {
+            diagField.value = manualText;
+            diagField.focus();
+            diagField.select();
+          }
+        }
+      };
+      root._renderUpdateCopy();
+    }
+  }
+  if (root._pinnedGroup?.hidden || root._pinnedGroup?.querySelector('.dk-pop')?.hidden) root._closePinned();
   root._refreshCacheTooltip = () => {
     root.querySelector('[data-el="rowCacheHit"]').title = presentation.cacheTooltip(d.cache, labels, Date.now(), d.prefs);
   };
@@ -1178,8 +1940,10 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     if (kwButton.textContent !== kwText) kwButton.textContent = kwText;
     kwButton.title = kwView?.titleText || '';
   }
-  presentation.renderGeneration(root.querySelector('.dk-ctx-pop'), d.generation, labels, d.prefs);
+  const ctxPop = root.querySelector('.dk-ctx-pop');
+  presentation.renderGeneration(ctxPop, d.generation, labels, d.prefs, { avgTps: d.avgTps, tpsStdDev: d.tpsStdDev, measuredRequests: d.measuredSpeedRequests });
   presentation.renderTurnMetrics(root, d.turnMetrics, labels, d.prefs);
+  presentation.renderConversationUsage(ctxPop, d.conversationUsage, labels, d.prefs);
   // A child can execute again without changing either the URL or transcript.
   // Activity and the last completed request's speed are independent signals.
   const turnKey = location.pathname + ':' + ((childAnchor && !sideFooter ? d.turnSpeed?.executionId : d.turnSpeed?.userStepIndex) ?? 'none');
@@ -1220,7 +1984,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
   setK('pillCtx', childTurnOnly ? labels.turnLabel : d.pillCtx);
   setK('pillCacheHitPct', d.valCacheHit);
   setK('usedPctText', d.pillCtx);
-  setK('usedFrac', d.usedFrac);
+  setK('usedFrac', presentation.compactionPrefix(d.compactionCount, labels, d.prefs) + d.usedFrac);
   setK('valCacheHit', d.valCacheHit);
   setK('valCacheHitK', d.valCacheHitK || '');
   setK('valTurn0K', d.valTurn0K);
@@ -1448,7 +2212,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     };
 
     const compactCls = root.dataset.preferWkOnly === '1' ? 'dk-hide-5h' : 'dk-hide-wk';
-    const modeClasses = ['dk-hide-speed', 'dk-hide-wk', 'dk-hide-5h', 'dk-hide-qval', 'dk-hide-cval', 'dk-hide-quota', 'dk-hide-error-label', 'dk-hide-ctx', 'dk-hide-all'];
+    const modeClasses = ['dk-hide-speed', 'dk-hide-usage', 'dk-hide-wk', 'dk-hide-5h', 'dk-hide-qval', 'dk-hide-cval', 'dk-hide-quota', 'dk-hide-error-label', 'dk-hide-update-label', 'dk-hide-ctx', 'dk-hide-all'];
     const modes = [
       { classes: [], compress: '' },
       ...(showPillCacheHit ? [{ classes: [], compress: '' }] : []),
@@ -1456,14 +2220,15 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       // Keep it collapsed through ALL capsule stages, never alternate priorities.
       ...(turbo ? [{ classes: [], compress: '' }] : []),
       { classes: ['dk-hide-speed'], compress: '' },
-      ...(alerts.visible ? [{ classes: ['dk-hide-error-label'], compress: '' }] : []),
-      { classes: [compactCls, 'dk-hide-error-label'], compress: '' },
-      { classes: [compactCls, 'dk-hide-qval', 'dk-hide-error-label'], compress: '' },
-      { classes: [compactCls, 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-cval'], compress: '' },
-      { classes: [compactCls, 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-cval'], compress: 'soft' },
-      { classes: [compactCls, 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-cval'], compress: 'hard' },
-      { classes: ['dk-hide-cval', 'dk-hide-quota', 'dk-hide-error-label'], compress: 'hard' },
-      ...(alerts.visible ? [{ classes: ['dk-hide-ctx', 'dk-hide-quota', 'dk-hide-error-label'], compress: 'hard' }] : []),
+      ...(showUsageCapsule ? [{ classes: ['dk-hide-usage'], compress: '' }] : []),
+      ...((alerts.visible || updateCapsuleVisible) ? [{ classes: ['dk-hide-usage', 'dk-hide-error-label', 'dk-hide-update-label'], compress: '' }] : []),
+      { classes: [compactCls, 'dk-hide-usage', 'dk-hide-error-label', 'dk-hide-update-label'], compress: '' },
+      { classes: [compactCls, 'dk-hide-usage', 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-update-label'], compress: '' },
+      { classes: [compactCls, 'dk-hide-usage', 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-update-label', 'dk-hide-cval'], compress: '' },
+      { classes: [compactCls, 'dk-hide-usage', 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-update-label', 'dk-hide-cval'], compress: 'soft' },
+      { classes: [compactCls, 'dk-hide-usage', 'dk-hide-qval', 'dk-hide-error-label', 'dk-hide-update-label', 'dk-hide-cval'], compress: 'hard' },
+      { classes: ['dk-hide-usage', 'dk-hide-cval', 'dk-hide-quota', 'dk-hide-error-label', 'dk-hide-update-label'], compress: 'hard' },
+      ...((alerts.visible || updateCapsuleVisible) ? [{ classes: ['dk-hide-usage', 'dk-hide-ctx', 'dk-hide-quota', 'dk-hide-error-label', 'dk-hide-update-label'], compress: 'hard' }] : []),
       { classes: ['dk-hide-all'], compress: '' },
     ];
 
@@ -1642,6 +2407,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     quotaPop.innerHTML = d.quotaHtml;
   }
   presentation.apply(root, d.prefs);
+  host.dataset.panelShadow = root.dataset.panelShadow || 'rich';
+  host.dataset.panelAnimation = root.dataset.panelAnimation || 'fast';
   if (!childAnchor || sideFooter) applyModelQuota();
 
   root._fitPanelHeights = () => {
@@ -1687,7 +2454,7 @@ function toView(d) {
   const quotaSummaryGroups = quotaGroups.map(({ title, rawName, modelsInGroup, q5h, qWk }) => ({ title, rawName, modelsInGroup, q5h, qWk }));
   const useBar = appearance(d.prefs).quotaIndicator === 'bar';
   let quotaHtml = '<div class="dk-panel-content">';
-  const staleNote = quotaStaleNote(d.quotaStaleAt, d.prefs);
+  const staleNote = quotaStaleNote(d.quotaStaleAt, d.prefs, d.quotaPaused === true);
   if (staleNote) quotaHtml += '<small>' + escapeHtml(staleNote) + '</small>';
   for (const g of quotaGroups) {
     quotaHtml += '<div class="dk-q-group" data-pool="' + escapeHtml(g.rawName) + '">';
@@ -1713,6 +2480,11 @@ function toView(d) {
     prefs: d.prefs || { language: 'en' },
     requestTimingAvailable: d.requestTimingAvailable !== false,
     generation: d.requestTimingAvailable === false ? null : (d.generation || null),
+    avgTps: d.avgTps ?? null,
+    tpsStdDev: d.tpsStdDev ?? null,
+    measuredSpeedRequests: d.measuredSpeedRequests || 0,
+    compactionCount: d.compactionCount || 0,
+    conversationUsage: d.conversationUsage || null,
     turnSpeed: d.turnSpeed || null,
     turnQueue: d.turnQueue || null,
     turnMetrics: d.turnMetrics || null,
@@ -1755,6 +2527,8 @@ function toView(d) {
     valTurn0: ctx.turn0Pct + ' · ' + ctx.turn0K,
     quotaSummaryGroups,
     staleNote, quotaHtml,
+    usageData: d.usageData ?? null,
+    updateState: d.updateState ?? null,
     instanceTs: INSTANCE_TS,
   };
 }
@@ -1766,12 +2540,22 @@ export function createQuotaSnapshot(now = Date.now) {
   return {
     observe(sample) {
       if (sample && Array.isArray(sample.groups) && Number.isFinite(sample.at)) {
-        last = sample; // An authoritative empty list clears any former paid quotas.
-      } else if (last) last = { ...last, stale: true };
+        last = { ...sample, stale: Boolean(sample.stale), paused: Boolean(sample.paused) }; // An authoritative empty list clears any former paid quotas.
+      } else if (sample && sample.paused) {
+        last = last
+          ? { ...last, stale: true, paused: true }
+          : { groups: [], at: 0, billingMode: 'unknown', stale: true, paused: true };
+      } else if (last) {
+        last = { ...last, stale: true, paused: Boolean(sample?.paused) };
+      }
     },
     read() {
-      if (!last || now() - last.at >= 120_000) { last = null; return null; }
-      return now() - last.at >= 30_000 ? { ...last, stale: true } : last;
+      if (!last) return null;
+      if (last.paused) return { ...last, stale: true, paused: true };
+      // With 60s +/- 15s jitter and background pause, do not drop valid data
+      // after 2 minutes; only mark stale on explicit errors or prolonged age.
+      if (last.at > 0 && now() - last.at >= 10 * 60_000) return { ...last, stale: true };
+      return last;
     },
   };
 }
@@ -1821,9 +2605,62 @@ function installRuntime(owner, hash) {
   let nextPaneId = 1;
   const mainHosts = new Map();
   const quotas = createQuotaSnapshot();
-  let nextQuotaRead = 0, readingQuota = false;
+  const composerTurnState = new Map();
+  let usageCapsuleState = { data: null, sig: '' };
+  let updateCapsuleState = { state: null, sig: '' };
+  let pendingUpdateAction = null;
+  let pendingUpdateActionRev = 0;
   let disposed = false;
   let keepWarmAction = null, keepWarmActionRev = 0;
+  let manualQuotaRefreshSeq = 0;
+  let activeQuotaEntry = null;
+  const isPageActive = () => !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
+  const composerQuotaScheduler = createQuotaScheduler({
+    initialActive: false,
+    fetcher: async () => {
+      const entry = activeQuotaEntry;
+      if (!entry || !entry.footer?.isConnected) return { ok: false, kind: 'transient' };
+      const billingMode = readBillingMode?.(entry.footer) || 'unknown';
+      try {
+        const groups = await readComposerQuota(entry.footer);
+        if (!groups) {
+          quotas.observe({ stale: true, paused: false });
+          return { ok: false, kind: 'transient' };
+        }
+        quotas.observe({ groups, at: Date.now(), billingMode });
+        return { ok: true };
+      } catch (error) {
+        const kind = classifyQuotaFailure({ error });
+        quotas.observe({ stale: true, paused: kind === 'rate_limited' });
+        return { ok: false, kind, error };
+      }
+    },
+    onUpdate: () => { if (!disposed) sync(true); },
+  });
+  const syncPageActivity = () => {
+    if (disposed) return;
+    composerQuotaScheduler.setActive(Boolean(activeQuotaEntry) && isPageActive());
+  };
+  const onPageActivityChange = () => syncPageActivity();
+  document.addEventListener?.('visibilitychange', onPageActivityChange);
+  window.addEventListener?.('blur', onPageActivityChange);
+  window.addEventListener?.('focus', onPageActivityChange);
+  const triggerManualQuotaRefresh = () => {
+    if (disposed) return;
+    manualQuotaRefreshSeq += 1;
+    if (activeQuotaEntry) composerQuotaScheduler.requestManualRefresh();
+  };
+  window.__agyCapsuleQuotaManualRefresh = triggerManualQuotaRefresh;
+  const dispatchUpdateAction = (action) => {
+    if (disposed || !action || typeof action !== 'object') return;
+    pendingUpdateAction = action;
+    pendingUpdateActionRev += 1;
+  };
+  window.__agyCapsuleUpdateAction = dispatchUpdateAction;
+  const bubbleColors = createBubbleColorRuntime(BUBBLE_COLOR_PRESETS, BUBBLE_COLOR_CSS);
+  const timeline = createTimelineRuntime(TIMELINE_CSS);
+  const launchPanel = createLaunchPanelRuntime(LAUNCH_PANEL_CSS, findMainFooters);
+  const inputPet = createInputPetRuntime(INPUT_PET_CSS, PET_SPRITE_SVG);
   const children = new Map();
   const childHosts = new Map();
   const removeMain = (footer, entry) => {
@@ -1910,12 +2747,20 @@ function installRuntime(owner, hash) {
       const quotaEntry = candidates.find(entry => entry.primary && entry.footer.querySelector('button[data-testid="model-selector-trigger"]'))
         || candidates.find(entry => entry.footer.querySelector('button[data-testid="model-selector-trigger"]'))
         || candidates.find(entry => entry.primary)
-        || candidates[0];
-      if (quotaEntry && !readingQuota && Date.now() >= nextQuotaRead) {
-        readingQuota = true;
-        const billingMode = readBillingMode?.(quotaEntry.footer) || 'unknown';
-        readComposerQuota(quotaEntry.footer).then(groups => quotas.observe(groups && { groups, at: Date.now(), billingMode }), () => quotas.observe(null))
-          .finally(() => { readingQuota = false; nextQuotaRead = Date.now() + 15_000; });
+        || candidates[0]
+        || null;
+      activeQuotaEntry = quotaEntry;
+      syncPageActivity();
+      if (quotaEntry?.data?.turnSpeed) {
+        const key = quotaEntry.conversationId || quotaEntry.key;
+        const isActiveTurn = quotaEntry.data.turnSpeed.hasActiveStep === true;
+        const completedAtMs = Number(quotaEntry.data.turnSpeed.completedAtMs || 0);
+        const prev = composerTurnState.get(key);
+        if (prev && ((prev.active && !isActiveTurn) || (!isActiveTurn && completedAtMs > prev.completedAtMs))) {
+          composerQuotaScheduler.notifyCompletion();
+        }
+        if (composerTurnState.size > 32 && !composerTurnState.has(key)) composerTurnState.clear();
+        composerTurnState.set(key, { active: isActiveTurn, completedAtMs });
       }
     }
     for (const entry of mainHosts.values()) {
@@ -1923,8 +2768,10 @@ function installRuntime(owner, hash) {
         entry.footer.querySelector(':scope > [data-agy-capsule-main]')?._dispose?.();
       } else if (render) {
         const sample = entry.data.useComposerQuota && quotas.read();
-        pageMount(toView(entry.data.useComposerQuota ? { ...entry.data, quotaGroups: sample?.groups ?? [],
-          quotaStaleAt: sample?.stale ? sample.at : null, hideQuota: !sample?.groups.length } : entry.data),
+        const paused = entry.data.useComposerQuota ? Boolean(sample?.paused) : entry.data.quotaPaused === true;
+        pageMount(toView({ ...(entry.data.useComposerQuota ? { ...entry.data, quotaGroups: sample?.groups ?? [],
+          quotaStaleAt: sample?.stale && sample.at > 0 ? sample.at : null, quotaPaused: paused,
+          hideQuota: !paused && !sample?.groups.length } : entry.data), usageData: usageCapsuleState.data, updateState: updateCapsuleState.state }),
           null, { footer: entry.footer, primary: entry.primary });
         window.__agyCapsuleCleanup = cleanupAllMain;
       }
@@ -1936,7 +2783,7 @@ function installRuntime(owner, hash) {
         if (entry) removeChild(anchor, entry);
         continue;
       }
-      pageMount(toView(next), anchor);
+      pageMount(toView({ ...next, usageData: usageCapsuleState.data }), anchor);
       if (!entry) {
         const host = anchor.querySelector(anchor.matches('[data-testid="side-question-tab-composer"]') ? '[data-agy-capsule-subagent]' : ':scope > [data-agy-capsule-subagent]');
         if (!host) continue;
@@ -1949,6 +2796,10 @@ function installRuntime(owner, hash) {
       }
     }
     const sideIds = [...anchors].filter(([el]) => el.matches('[data-testid="side-question-tab-composer"]')).map(([, id]) => id);
+    if (render) bubbleColors.sync();
+    if (render) { try { timeline.sync(); } catch {} }
+    if (render) { try { launchPanel.sync(detected); } catch {} }
+    if (render) { try { inputPet.sync(primaryEntry); } catch {} }
     return { primaryEntry, panes: [...mainHosts.values()], ids, sideIds, hasKnownChildAnchor: [...anchors.keys()].some(el => el.matches('[data-testid="subagent-tab-composer"], [data-testid="side-question-tab-composer"]')) };
   };
   const readPaneMeta = entry => {
@@ -1988,11 +2839,21 @@ function installRuntime(owner, hash) {
         : { modelConversationId: null, modelFamilies: null, contextEstimate: null };
       let effortSync = null;
       try { effortSync = effortEffects().readPendingPatch(); } catch {}
+      let bubbleColorSync = null;
+      try { bubbleColorSync = bubbleColors.readPendingPatches(); } catch {}
       return { owner, hash, path: location.pathname, hasFooter: !!primaryEntry,
+        pageActive: isPageActive(),
+        manualQuotaRefreshSeq,
         modelConversationId: primaryMeta.modelConversationId,
         modelFamilies: primaryMeta.modelFamilies,
         effortSync,
         keepWarmAction,
+        bubbleColorSync,
+        launch: launchPanel.state(),
+        pet: inputPet.state(),
+        usage: { sig: usageCapsuleState.sig },
+        update: { sig: updateCapsuleState.sig },
+        updateAction: pendingUpdateAction ? { rev: pendingUpdateActionRev, action: pendingUpdateAction } : null,
         contextEstimate: primaryMeta.contextEstimate,
         ...(opts?.includeQuota && { quotaSnapshot: quotas.read() }),
         conversationId: primaryEntry?.conversationId || '',
@@ -2002,7 +2863,8 @@ function installRuntime(owner, hash) {
     },
     toggleKeepWarm(conversationId) {
       if (disposed) return false;
-      keepWarmAction = { rev: ++keepWarmActionRev, conversationId: conversationId || dataId || '', action: 'toggle' };
+      const fallbackId = sync().primaryEntry?.conversationId || '';
+      keepWarmAction = { rev: ++keepWarmActionRev, conversationId: conversationId || fallbackId, action: 'toggle' };
       return true;
     },
     ackKeepWarmAction(caller, rev) {
@@ -2015,6 +2877,59 @@ function installRuntime(owner, hash) {
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       try { effortEffects().ackPendingPatch(rev); } catch {}
+      return true;
+    },
+    ackBubbleColorSync(caller, rev) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { bubbleColors.ackPendingPatches(rev); } catch {}
+      return true;
+    },
+    applyBubbleColors(convId, colorObj, caller, defaultColor) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { bubbleColors.applyServerColors(convId, colorObj, defaultColor); } catch {}
+      return true;
+    },
+    applyTimeline(convId, turns, enabled, accentHex, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { timeline.applyServerTimeline(convId, turns, enabled, accentHex); } catch {}
+      return true;
+    },
+    applyInputPet(view, images, sig, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { inputPet.apply(view, images, sig); sync(true); return true; } catch { return false; }
+    },
+    applyLaunchPanel(view, sig, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { return launchPanel.apply(view, sig); } catch { return false; }
+    },
+    applyLaunchWallpaper(key, url, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      try { return launchPanel.applyWallpaper(key, url); } catch { return false; }
+    },
+    applyUsageData(data, sig, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      usageCapsuleState = { data: data && typeof data === 'object' ? data : null, sig: String(sig || '') };
+      sync(true);
+      return true;
+    },
+    ackUpdateAction(caller, rev) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      if (rev === pendingUpdateActionRev) pendingUpdateAction = null;
+      return true;
+    },
+    applyUpdateState(nextState, sig, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      updateCapsuleState = { state: nextState && typeof nextState === 'object' ? nextState : null, sig: String(sig || '') };
+      sync(true);
       return true;
     },
     readCloudTelemetry(caller, path, convId) {
@@ -2053,6 +2968,20 @@ function installRuntime(owner, hash) {
       if (disposed) return;
       disposed = true;
       clearInterval(timer);
+      document.removeEventListener?.('visibilitychange', onPageActivityChange);
+      window.removeEventListener?.('blur', onPageActivityChange);
+      window.removeEventListener?.('focus', onPageActivityChange);
+      composerQuotaScheduler.dispose();
+      if (window.__agyCapsuleQuotaManualRefresh === triggerManualQuotaRefresh) {
+        delete window.__agyCapsuleQuotaManualRefresh;
+      }
+      if (window.__agyCapsuleUpdateAction === dispatchUpdateAction) {
+        delete window.__agyCapsuleUpdateAction;
+      }
+      bubbleColors.dispose();
+      timeline.dispose();
+      launchPanel.dispose();
+      inputPet.dispose();
       for (const [footer, entry] of [...mainHosts]) removeMain(footer, entry);
       for (const [anchor, entry] of [...childHosts]) removeChild(anchor, entry);
       if (globalThis.__agyCapsuleDeck === api) {
@@ -2067,8 +2996,8 @@ function installRuntime(owner, hash) {
 }
 
 export function buildRuntimeBundle(owner = INSTANCE_TS, readBilling) {
-  const functions = [toView, findMainFooters, findFooterLeft, conversationIdOf, readCompactionEstimate, findSubagentAnchors, resolveInheritedLabel, readPickerState, readAgentState, renderAgentEntry, createMotionThemes, motionThemes, createUpstreamEffort, effortEffects, mountEffortBar, mountOrchestratorSwitch, syncModelPicker, readCloudTrajectory, createQuotaSnapshot, readComposerQuota, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
-  const effortBar = `const EFFORT_BAR_CSS=${JSON.stringify(EFFORT_BAR_CSS)};const AGENT_ENTRY_CSS=${JSON.stringify(AGENT_ENTRY_CSS)};`;
+  const functions = [toView, createUsagePresentation, findMainFooters, findFooterLeft, conversationIdOf, readCompactionEstimate, findSubagentAnchors, resolveInheritedLabel, readPickerState, readAgentState, renderAgentEntry, createMotionThemes, motionThemes, createUpstreamEffort, effortEffects, mountEffortBar, mountOrchestratorSwitch, createBubbleColorRuntime, createTimelineRuntime, createLaunchPanelRuntime, createInputPetRuntime, syncModelPicker, readCloudTrajectory, classifyQuotaFailure, createQuotaScheduler, createQuotaSnapshot, readComposerQuota, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
+  const effortBar = `const EFFORT_BAR_CSS=${JSON.stringify(EFFORT_BAR_CSS)};const AGENT_ENTRY_CSS=${JSON.stringify(AGENT_ENTRY_CSS)};const BUBBLE_COLOR_CSS=${JSON.stringify(BUBBLE_COLOR_CSS)};const BUBBLE_COLOR_PRESETS=${JSON.stringify(BUBBLE_COLOR_PRESETS)};const TIMELINE_CSS=${JSON.stringify(TIMELINE_CSS)};const LAUNCH_PANEL_CSS=${JSON.stringify(LAUNCH_PANEL_CSS)};const INPUT_PET_CSS=${JSON.stringify(INPUT_PET_CSS)};const PET_SPRITE_SVG=${JSON.stringify(PET_SPRITE_SVG)};`;
   const source = getPresentationScript() + '\n' + effortBar + '\nconst readBillingMode=' + (readBilling?.toString() || 'null') + ';\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
   const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyCapsuleDeck?.owner>INSTANCE_TS)return 'superseded';${source}\nconst {escapeHtml,appearance,cacheView,keepWarmView,contextBreakdown,quotaView,quotaStaleNote,makeRingSvg}=globalThis.__agyCapsulePresentation;\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
@@ -2211,13 +3140,45 @@ export function startDeckInjector(inspect, options = {}) {
         return ws.origin === wsOrigin && ws.pathname === '/devtools/page/' + t.id && !ws.username && !ws.password && !ws.search && !ws.hash;
       });
       if (options.filterWindowTargets && cachedPages.length) cachedPages = await options.filterWindowTargets(cachedPages, targets, wsOrigin);
-      lastListAt = now();
+      if (origin && cachedPages.length > 0) lastListAt = now();
       discovery = origin ? 'ok' : 'unverified';
       if (!origin) logOnce('composer origin not verified for this host session; footer paused');
       const ids = new Set(cachedPages.map(t => t.id));
       for (const [id, entry] of sockets) if (!ids.has(id) || entry.origin !== origin) retire(entry, id);
       return cachedPages;
     } catch (error) { discovery = 'unreachable'; logOnce('CDP list failed: ' + error.message); return []; }
+  };
+  const openConversation = async (id, anchor) => {
+    if (stopped || !isConversationId(id)) return false;
+    const entries = [...sockets.values()].filter(entry => entry.lastPath && entry.context && !entry.closed);
+    const onChat = (entry, conversationId) => entry.lastPath.endsWith('/c/' + conversationId);
+    const entry = entries.find(item => onChat(item, id)) || entries.find(item => anchor && onChat(item, anchor)) ||
+      (entries.length === 1 ? entries[0] : null);
+    if (!entry) return false;
+    const context = entry.context;
+    const path = await evaluate(entry, context, 'location.pathname');
+    if (path !== entry.lastPath || context !== entry.context) return false;
+    const route = path.match(/^(.*\/c\/)[a-f\d-]{36}$/i)?.[1] ?? (path === '/' ? '/c/' : null);
+    if (!route) return false;
+
+    // Some Electron builds expose native window bounds through CDP. Restore a
+    // minimized window when available, and ask the verified composer to focus.
+    const window = await command(entry, 'Browser.getWindowForTarget', {});
+    if (window?.bounds?.windowState === 'minimized') {
+      await command(entry, 'Browser.setWindowBounds', { windowId: window.windowId, bounds: { windowState: 'normal' } });
+    }
+    if (stopped || context !== entry.context) return false;
+    const destination = route + id;
+    const url = new URL(destination, entry.origin);
+    if (url.origin !== entry.origin || url.pathname !== destination) return false;
+    const activation = await command(entry, 'Page.bringToFront', {});
+    if (stopped || !activation || context !== entry.context) return false;
+    if (path === destination) return true;
+    return await evaluate(entry, context, `(() => {
+      if (location.origin !== ${JSON.stringify(entry.origin)} || location.pathname !== ${JSON.stringify(path)}) return false;
+      location.assign(${JSON.stringify(url.href)});
+      return true;
+    })()`) === true;
   };
   const stop = async () => {
     if (stopped) return;
@@ -2241,7 +3202,7 @@ export function startDeckInjector(inspect, options = {}) {
     const nextEstimates = new Map();
     try {
       const list = await pages();
-      let noAnchor = 0, failed = 0, mounted = false;
+      let noAnchor = 0, failed = 0, mounted = false, anyPageActive = false;
       let windowQuota = null;
       for (const target of list) {
         if (stopped) break;
@@ -2264,6 +3225,14 @@ export function startDeckInjector(inspect, options = {}) {
           }
           if (state === 'superseded') return await supersede();
           if (state?.owner !== owner || !state.path) { failed++; continue; }
+          if (state.pageActive === true) anyPageActive = true;
+          const refreshSeq = Number(state.manualQuotaRefreshSeq) || 0;
+          if (refreshSeq > (entry.lastManualQuotaRefreshSeq || 0)) {
+            entry.lastManualQuotaRefreshSeq = refreshSeq;
+            try { options.onManualQuotaRefresh?.(); } catch {}
+          }
+          // The desktop pet opens chats in the page whose current path it last saw.
+          entry.lastPath = state.path;
           if (options.onMounted && state.hasFooter && state.loadedMain && !mounted) {
             mounted = await run(`!!document.getElementById('agy-capsule-host')?.shadowRoot?.querySelector('[data-el="grpCtx"] button')?.getClientRects().length`) === true;
           }
@@ -2279,7 +3248,19 @@ export function startDeckInjector(inspect, options = {}) {
             const acked = await run(`globalThis.__agyCapsuleDeck?.ackKeepWarmAction(${owner},${Number(state.keepWarmAction.rev) || 0})??false`);
             if (acked === 'superseded') return await supersede();
             if (stopped) break;
-            entry.lastPayload = '';
+            entry.lastPanePayloads?.clear();
+          }
+          if (state.bubbleColorSync?.patches?.length) {
+            try { options.onBubbleColorPatch?.(state.bubbleColorSync.patches); } catch {}
+            const acked = await run(`globalThis.__agyCapsuleDeck?.ackBubbleColorSync(${owner},${Number(state.bubbleColorSync.rev) || 0})??false`);
+            if (acked === 'superseded') return await supersede();
+            if (stopped) break;
+          }
+          if (state.updateAction?.action && typeof state.updateAction.action === 'object') {
+            try { options.onUpdateAction?.(state.updateAction.action); } catch {}
+            const acked = await run(`globalThis.__agyCapsuleDeck?.ackUpdateAction(${owner},${Number(state.updateAction.rev) || 0})??false`);
+            if (acked === 'superseded') return await supersede();
+            if (stopped) break;
           }
           const childIds = Array.isArray(state.subagentIds) ? state.subagentIds.filter(id => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) : [];
           const panes = Array.isArray(state.panes)
@@ -2299,6 +3280,28 @@ export function startDeckInjector(inspect, options = {}) {
           const cloudRead = new Set();
           for (const pane of panes) {
             const mainId = pane.conversationId || '';
+            if (mainId && options.readBubbleColors) {
+              const colorMap = options.readBubbleColors(mainId) || {};
+              const defaultColor = options.readDefaultBubbleColor?.() || 'none';
+              const colorJson = JSON.stringify({ colorMap, defaultColor });
+              const colorCache = entry.lastBubbleColors ??= new Map();
+              if (colorCache.get(mainId) !== colorJson) {
+                const pushed = await run(`globalThis.__agyCapsuleDeck?.applyBubbleColors(${JSON.stringify(mainId)},${JSON.stringify(colorMap)},${owner},${JSON.stringify(defaultColor)})??false`);
+                if (pushed === 'superseded') return await supersede();
+                if (pushed) colorCache.set(mainId, colorJson);
+              }
+            }
+            if (options.readTimeline) {
+              const tl = options.readTimeline(mainId) || { enabled: false, accentHex: '#3b82f6', turns: [] };
+              const tlKey = mainId || '__none__';
+              const tlJson = JSON.stringify(tl);
+              const tlCache = entry.lastTimeline ??= new Map();
+              if (tlCache.get(tlKey) !== tlJson) {
+                const pushed = await run(`globalThis.__agyCapsuleDeck?.applyTimeline(${JSON.stringify(mainId)},${JSON.stringify(tl.turns || [])},${Boolean(tl.enabled)},${JSON.stringify(tl.accentHex || '#3b82f6')},${owner})??false`);
+                if (pushed === 'superseded') return await supersede();
+                if (pushed) tlCache.set(tlKey, tlJson);
+              }
+            }
             if (mainId && pane.modelConversationId === mainId && Array.isArray(pane.modelFamilies) && pane.modelFamilies.length > 0) {
               nextModels.set(mainId, pane.modelFamilies);
             }
@@ -2331,6 +3334,50 @@ export function startDeckInjector(inspect, options = {}) {
             }
           }
           if (contextInvalidated) continue;
+          // Sent while any conversation is open too, so the panel is ready the moment New Conversation opens.
+          if (options.readInputPet) {
+            const pet = await Promise.resolve().then(() => options.readInputPet()).catch(() => null);
+            if (stopped) break;
+            const sig = pet?.sig || '';
+            if ((state.pet?.sig || '') !== sig) {
+              const applied = await run(`globalThis.__agyCapsuleDeck?.applyInputPet(${JSON.stringify(pet?.view ?? null)},${JSON.stringify(pet?.images ?? {})},${JSON.stringify(sig)},${owner})??false`);
+              if (applied === 'superseded') return await supersede();
+            }
+          }
+          if (options.readUsageData) {
+            const usage = await Promise.resolve().then(() => options.readUsageData()).catch(() => null);
+            if (stopped) break;
+            const sig = usage?.sig || '';
+            if ((state.usage?.sig || '') !== sig) {
+              const applied = await run(`globalThis.__agyCapsuleDeck?.applyUsageData(${JSON.stringify(usage?.data ?? null)},${JSON.stringify(sig)},${owner})??false`);
+              if (applied === 'superseded') return await supersede();
+            }
+          }
+          if (options.readUpdateState) {
+            const upd = await Promise.resolve().then(() => options.readUpdateState()).catch(() => null);
+            if (stopped) break;
+            const sig = upd?.sig || '';
+            if ((state.update?.sig || '') !== sig) {
+              const applied = await run(`globalThis.__agyCapsuleDeck?.applyUpdateState(${JSON.stringify(upd?.state ?? null)},${JSON.stringify(sig)},${owner})??false`);
+              if (applied === 'superseded') return await supersede();
+            }
+          }
+          if (options.readLaunchPanel) {
+            const launch = await Promise.resolve().then(() => options.readLaunchPanel()).catch(() => null);
+            if (stopped) break;
+            if (!launch?.pending) {
+              const wallpaperKey = launch?.wallpaper?.key || '';
+              if (launch && (state.launch?.wallpaperKey || '') !== wallpaperKey) {
+                const applied = await run(`globalThis.__agyCapsuleDeck?.applyLaunchWallpaper(${JSON.stringify(wallpaperKey)},${JSON.stringify(launch.wallpaper?.dataUrl || '')},${owner})??false`);
+                if (applied === 'superseded') return await supersede();
+              }
+              const sig = launch?.sig || '';
+              if ((state.launch?.sig || '') !== sig) {
+                const applied = await run(`globalThis.__agyCapsuleDeck?.applyLaunchPanel(${JSON.stringify(launch?.view ?? null)},${JSON.stringify(sig)},${owner})??false`);
+                if (applied === 'superseded') return await supersede();
+              }
+            }
+          }
           const childPayloads = entry.lastChildPayloads ??= new Map();
           const loaded = new Set(state.loadedSubagentIds);
           let hasChild = state.hasKnownChildAnchor === true;
@@ -2368,6 +3415,7 @@ export function startDeckInjector(inspect, options = {}) {
       options.onStatus?.(cdpState);
       options.onMounted?.(mounted);
       options.onQuota?.(windowQuota);
+      options.onActivityState?.(anyPageActive);
     } finally {
       if (!stopped) {
         availableModels = nextModels;
@@ -2378,6 +3426,6 @@ export function startDeckInjector(inspect, options = {}) {
   };
   const timer = setInterval(tick, INTERVAL_MS);
   console.log('[deck] injector started, port file:', options.portFile || PORT_FILE);
-  return { tick, stop, status: () => cdpState, models: conversationId => availableModels.get(conversationId) ?? [],
+  return { tick, stop, openConversation, status: () => cdpState, models: conversationId => availableModels.get(conversationId) ?? [],
     contextEstimate: conversationId => availableEstimates.get(conversationId) ?? null };
 }
