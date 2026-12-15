@@ -382,12 +382,18 @@ export function buildLaunchView({ prefs = {}, quotaGroups = [], usage = null, wa
   const headerStyle = ['poster', 'poster-bottom', 'pill'].includes(prefs.launchHeaderStyle) ? prefs.launchHeaderStyle : 'poster';
   const imageEdge = prefs.launchImageEdge === 'frame' ? 'frame' : 'crisp';
   const modelsStyle = prefs.launchModelsStyle === 'horizontal' ? 'horizontal' : 'vertical';
+  const infoTransparency = Number.isFinite(Number(prefs.launchInfoTransparency)) ? Math.max(0, Math.min(100, Math.round(Number(prefs.launchInfoTransparency)))) : 40;
+  const panelTransparency = Number.isFinite(Number(prefs.panelTransparency)) ? Math.max(0, Math.min(100, Math.round(Number(prefs.panelTransparency)))) : 0;
+  const cleanHex = v => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
+  const panelBgLight = cleanHex(prefs.panelBgLight);
+  const panelBgDark = cleanHex(prefs.panelBgDark);
   return {
     language,
     greeting: launchGreeting(prefs.launchGreeting, new Date(now), language),
     layout, arrangement, style, headerStyle, imageEdge, modelsStyle,
     width, height: Number(prefs.launchPanelHeight) || 0,
     infoWidth: Number(prefs.launchInfoWidth) || 60,
+    infoTransparency, panelTransparency, panelBgLight, panelBgDark,
     focusX: Number.isFinite(prefs.launchFocusX) ? prefs.launchFocusX : 50,
     focusY: Number.isFinite(prefs.launchFocusY) ? prefs.launchFocusY : 20,
     imageZoom: Number.isFinite(prefs.launchImageZoom) ? prefs.launchImageZoom : 100,
@@ -404,26 +410,30 @@ export function launchSignature(view) {
 }
 
 export const LAUNCH_PANEL_CSS = `
-:host{all:initial;position:absolute;z-index:0;display:block;font-family:inherit;color:var(--lp-fg);pointer-events:auto}
+:host{all:initial;position:absolute;z-index:0;display:block;font-family:inherit;color:var(--lp-fg);pointer-events:none}
 *{box-sizing:border-box}
 .lp{--lp-gem:#4f86e8;--lp-cla:#d0843f;--lp-oth:#3aa67c;--lp-track:rgba(20,24,32,.08);--lp-muted:rgba(34,37,43,.66);--lp-line:rgba(20,24,32,.1);
-  position:relative;display:grid;border-radius:20px;overflow:hidden;color:var(--lp-fg);font-size:12.5px;line-height:1.45;
-  background:var(--lp-tint);
-  box-shadow:0 18px 50px -24px rgba(40,30,90,.35),0 0 0 1px var(--lp-line);
+  position:relative;display:grid;border-radius:20px;overflow:hidden;color:var(--lp-fg);font-size:12.5px;line-height:1.45;pointer-events:auto;
+  background:var(--lp-bg);
+  box-shadow:var(--lp-shadow,0 18px 50px -24px rgba(40,30,90,.35),0 0 0 1px var(--lp-line));
   animation:lp-in .16s cubic-bezier(.16,1,.3,1)}
 @keyframes lp-in{from{opacity:0;transform:translate3d(0,4px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
-@media(prefers-reduced-motion:reduce){.lp{animation:none}}
+@media(prefers-reduced-motion:reduce){.lp{animation:none}.img-html{transition:none}}
 .lp.dark{--lp-gem:#7fa8f5;--lp-cla:#e39c5c;--lp-oth:#5cc09a;--lp-track:rgba(255,255,255,.1);--lp-muted:rgba(230,232,236,.64);--lp-line:rgba(255,255,255,.09)}
 .lp.st-glass,.lp.st-dock{grid-template-columns:1fr}
 .lp.st-split.dir-right{grid-template-columns:minmax(0,1fr) var(--lp-infow)}
 .lp.st-split.dir-left{grid-template-columns:var(--lp-infow) minmax(0,1fr)}
 .lp.st-split.dir-bottom{grid-template-columns:1fr;grid-template-rows:minmax(148px,1fr) auto}
 .lp.st-split.dir-top{grid-template-columns:1fr;grid-template-rows:auto minmax(148px,1fr)}
-.lp.bare{grid-template-columns:1fr}
+.lp.bare{grid-template-columns:1fr;width:fit-content;max-width:100%;margin:0 auto;background:var(--lp-bare-bg,transparent);backdrop-filter:var(--lp-info-blur,none);-webkit-backdrop-filter:var(--lp-info-blur,none)}
+.lp.bare.arr-fill.has-heat{width:100%}
+.lp.bare.arr-fill:not(.has-heat) .row3>.sbox{min-width:170px}
+.lp.bare .hm{width:var(--lp-hm-w,auto);max-width:100%}
 .img{position:relative;overflow:hidden}
 .img-box{position:absolute;inset:0;overflow:hidden}
 .img-in{position:absolute;inset:0;background-repeat:no-repeat;background-size:cover;will-change:transform}
-.img-html{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;display:block}
+.img-html{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;display:block;opacity:0;transition:opacity .16s ease-out}
+.img-html.is-ready{opacity:1}
 .img-overlay{position:absolute;inset:0;pointer-events:none;z-index:2}
 .img-scrim{position:absolute;inset:0;pointer-events:none;z-index:1}
 .img-poster{position:absolute;left:14px;right:14px;z-index:2;pointer-events:none;display:flex;flex-direction:column;align-items:flex-start}
@@ -432,12 +442,12 @@ export const LAUNCH_PANEL_CSS = `
 .img-poster.is-top{top:12px}
 .img-poster.is-bottom{bottom:12px}
 .st-glass .img,.st-dock .img{position:absolute;inset:0;z-index:0}
-.st-split{background:var(--lp-bg)}
+.st-split{background:var(--lp-split-bg,var(--lp-bg));backdrop-filter:var(--lp-info-blur,none);-webkit-backdrop-filter:var(--lp-info-blur,none)}
 .st-split.edge-crisp.dir-right .img-box{border-right:1px solid var(--lp-line)}
 .st-split.edge-crisp.dir-left .img-box{border-left:1px solid var(--lp-line)}
 .st-split.edge-crisp.dir-bottom .img-box{border-bottom:1px solid var(--lp-line)}
 .st-split.edge-crisp.dir-top .img-box{border-top:1px solid var(--lp-line)}
-.st-split.edge-frame{background:var(--lp-bg)}
+.st-split.edge-frame{background:var(--lp-split-bg,var(--lp-bg))}
 .st-split.edge-frame .img{overflow:visible;background:transparent;z-index:2}
 .st-split.edge-frame .img-box{border-radius:12px;box-shadow:0 6px 18px -8px rgba(20,16,45,.26),0 0 0 1px var(--lp-line)}
 .dark.st-split.edge-frame .img-box{box-shadow:0 6px 18px -8px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.14)}
@@ -465,15 +475,16 @@ export const LAUNCH_PANEL_CSS = `
 .arr-compact.h-right .info{align-self:flex-end}
 .arr-compact.h-right .lp-pill,.arr-fill.h-right .lp-pill{align-self:flex-end}
 .arr-compact.h-right .info>.poster,.arr-fill.h-right .info>.poster{align-self:flex-end;text-align:right}
-.st-split.dir-right .info{padding:18px 22px 18px 18px;background:var(--lp-bg)}
-.st-split.dir-left .info{padding:18px 18px 18px 22px;background:var(--lp-bg)}
-.st-split.dir-bottom .info,.st-split.dir-top .info{padding:14px 18px 16px;gap:10px;background:var(--lp-bg)}
+.st-split.dir-right .info{padding:18px 22px 18px 18px;background:transparent}
+.st-split.dir-left .info{padding:18px 18px 18px 22px;background:transparent}
+.st-split.dir-bottom .info,.st-split.dir-top .info{padding:14px 18px 16px;gap:10px;background:transparent}
 .st-split.edge-frame .info{background:transparent}
-.bare .info{padding:20px 24px 22px;gap:14px;background:linear-gradient(135deg,var(--lp-tint) 0%,var(--lp-tint2) 100%)}
-.glass{background:rgba(255,255,255,.64);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border:1px solid rgba(255,255,255,.68);border-radius:14px;box-shadow:0 6px 20px -10px rgba(20,24,40,.14)}
-.dark .glass{background:rgba(18,20,28,.54);border-color:rgba(255,255,255,.14);box-shadow:0 6px 20px -10px rgba(0,0,0,.38)}
-.dock{background:rgba(248,246,252,.78);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);border:1px solid rgba(255,255,255,.66);border-radius:14px;box-shadow:0 8px 22px -12px rgba(20,24,40,.18);padding:12px 14px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.dark .dock{background:rgba(18,20,28,.72);border-color:rgba(255,255,255,.13);box-shadow:0 8px 22px -12px rgba(0,0,0,.44)}
+.bare .info{width:fit-content;max-width:100%;align-self:stretch;padding:18px 22px 20px;gap:12px;background:transparent}
+.bare.arr-fill .info{width:100%}
+.glass{background:var(--lp-glass-bg,rgba(255,255,255,.64));backdrop-filter:var(--lp-glass-blur,blur(18px) saturate(140%));-webkit-backdrop-filter:var(--lp-glass-blur,blur(18px) saturate(140%));border:1px solid var(--lp-glass-border,rgba(255,255,255,.68));border-radius:14px;box-shadow:var(--lp-glass-shadow,0 6px 20px -10px rgba(20,24,40,.14))}
+.dark .glass{background:var(--lp-glass-bg,rgba(18,20,28,.54));border-color:var(--lp-glass-border,rgba(255,255,255,.14));box-shadow:var(--lp-glass-shadow,0 6px 20px -10px rgba(0,0,0,.38))}
+.dock{background:var(--lp-dock-bg,rgba(248,246,252,.78));backdrop-filter:var(--lp-dock-blur,blur(16px) saturate(135%));-webkit-backdrop-filter:var(--lp-dock-blur,blur(16px) saturate(135%));border:1px solid var(--lp-dock-border,rgba(255,255,255,.66));border-radius:14px;box-shadow:var(--lp-dock-shadow,0 8px 22px -12px rgba(20,24,40,.18));padding:12px 14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.dark .dock{background:var(--lp-dock-bg,rgba(18,20,28,.72));border-color:var(--lp-dock-border,rgba(255,255,255,.13));box-shadow:var(--lp-dock-shadow,0 8px 22px -12px rgba(0,0,0,.44))}
 .lp-pill{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;align-self:flex-start;max-width:100%;padding:6px 12px}
 .lp-pill .greet{font-size:16px;font-weight:600;color:var(--lp-fg)}
 .lp-pill .meta{margin-top:0;white-space:nowrap}
@@ -550,8 +561,8 @@ export const LAUNCH_PANEL_CSS = `
 .ms-empty{color:var(--lp-muted)}
 .grid{display:grid;grid-template-rows:repeat(7,auto);grid-auto-flow:column;gap:2.5px}
 .grid i{display:block;aspect-ratio:1;border-radius:max(2.5px,18%)}
-.lp-tip{position:fixed;top:0;left:0;z-index:9999;pointer-events:none;box-sizing:border-box;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:6px 8px;border-radius:7px;border:1px solid rgba(20,24,32,.14);background:rgba(255,255,255,.95);color:#1f2229;box-shadow:0 4px 14px rgba(20,24,40,.16),0 1px 2px rgba(20,24,40,.08);font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.lp-tip.dark{border-color:rgba(255,255,255,.16);background:rgba(26,28,36,.95);color:#ebebeb;box-shadow:0 4px 14px rgba(0,0,0,.42),0 1px 2px rgba(0,0,0,.24)}
+.lp-tip{position:fixed;top:0;left:0;z-index:9999;pointer-events:none;box-sizing:border-box;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:6px 8px;border-radius:7px;border:1px solid var(--lp-tip-border,rgba(20,24,32,.14));background:var(--lp-tip-bg,rgba(255,255,255,.95));color:var(--lp-tip-fg,#1f2229);box-shadow:0 4px 14px rgba(20,24,40,.16),0 1px 2px rgba(20,24,40,.08);font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;backdrop-filter:var(--lp-tip-blur,blur(10px));-webkit-backdrop-filter:var(--lp-tip-blur,blur(10px))}
+.lp-tip.dark{border-color:var(--lp-tip-border,rgba(255,255,255,.16));background:var(--lp-tip-bg,rgba(26,28,36,.95));color:var(--lp-tip-fg,#ebebeb);box-shadow:0 4px 14px rgba(0,0,0,.42),0 1px 2px rgba(0,0,0,.24)}
 .lp-tip[hidden]{display:none}
 .lp-tip-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .lp-tip-title{font-weight:500;white-space:nowrap}
@@ -573,7 +584,9 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
   let host = null, scope = null, restorePosition = null, rendered = '', footers = [], resize = null;
   let pageObserver = null, checkQueued = false, hiddenNative = [], modelPeriod = 'week';
   let rootLp = null, imgEl = null, imgInEl = null, imgOverlayEl = null, scrimEl = null, uiWrapEl = null, tipEl = null, tipTarget = null;
-  let htmlFrame = null, htmlFrameKey = '';
+  let htmlFrame = null, htmlFrameKey = '', htmlRevealTimer = 0;
+  let htmlSrcdocCache = { key: '', html: '' };
+  let settleRaf = 0, settleTries = 0;
   const tints = new Map();
   let analyzing = '';
   const tipAttr = spec => ` data-lp-tip="${esc(JSON.stringify(spec))}"`;
@@ -619,7 +632,34 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       const html = renderTipHtml(raw);
       if (!html) { hideTip(); return; }
       tipEl.innerHTML = html;
-      tipEl.classList.toggle('dark', Boolean(rootLp?.classList.contains('dark')));
+      const tipDark = Boolean(rootLp?.classList.contains('dark'));
+      tipEl.classList.toggle('dark', tipDark);
+      if (view) {
+        const popOp = 100 - clamp(Number.isFinite(Number(view.panelTransparency)) ? Number(view.panelTransparency) : 0, 0, 100);
+        const popAlphaNum = popOp / 100;
+        const popAlpha = popAlphaNum.toFixed(2);
+        const rawBg = tipDark ? view.panelBgDark : view.panelBgLight;
+        let tipBase = tipDark ? [26, 28, 36] : [255, 255, 255];
+        let effTipDark = tipDark;
+        const hasCustomBg = typeof rawBg === 'string' && /^#[0-9a-f]{6}$/i.test(rawBg);
+        if (hasCustomBg) {
+          tipBase = hexRgb(rawBg);
+          const bgBase = tipDark ? [26, 27, 30] : [255, 255, 255];
+          const compR = tipBase[0] * popAlphaNum + bgBase[0] * (1 - popAlphaNum);
+          const compG = tipBase[1] * popAlphaNum + bgBase[1] * (1 - popAlphaNum);
+          const compB = tipBase[2] * popAlphaNum + bgBase[2] * (1 - popAlphaNum);
+          const compDark = (0.2126 * compR + 0.7152 * compG + 0.0722 * compB) / 255 < 0.5;
+          if (popOp >= 35 && compDark !== tipDark) effTipDark = compDark;
+          else if (popOp >= 65) effTipDark = compDark;
+        }
+        const tipBg = popOp === 0 ? 'transparent' : (popOp === 100 && !hasCustomBg ? '' : `rgba(${tipBase.join(',')},${popAlpha})`);
+        tipEl.style.setProperty('--lp-tip-bg', tipBg || '');
+        tipEl.style.setProperty('--lp-tip-fg', effTipDark ? '#ebebeb' : '#1f2229');
+        tipEl.style.setProperty('--lp-tip-border', effTipDark ? 'rgba(255,255,255,.16)' : 'rgba(20,24,32,.14)');
+        tipEl.style.setProperty('--lp-tip-blur', popOp === 0 ? 'none' : 'blur(10px)');
+      } else {
+        for (const prop of ['--lp-tip-bg', '--lp-tip-fg', '--lp-tip-border', '--lp-tip-blur']) tipEl.style.removeProperty(prop);
+      }
     }
     tipEl.hidden = false;
     placeTipAtCursor(event, target);
@@ -629,6 +669,13 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new TextDecoder('utf-8').decode(bytes);
+  };
+  const decodedHtmlFor = (key, url) => {
+    if (htmlSrcdocCache.key === key) return htmlSrcdocCache.html;
+    const comma = url.indexOf(',');
+    const html = comma >= 0 ? decodeBase64Utf8(url.slice(comma + 1)) : '';
+    htmlSrcdocCache = { key, html };
+    return html;
   };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, t) => a.map((v, i) => Math.round(v * (1 - t) + b[i] * t));
@@ -663,13 +710,49 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       el.style.visibility = 'hidden';
     }
   };
+  let htmlFrameVisible = true;
+  const syncHtmlFrameVisibility = visible => {
+    htmlFrameVisible = Boolean(visible);
+    try {
+      htmlFrame?.contentWindow?.postMessage({ type: 'agy-wp-visibility', visible: htmlFrameVisible && !document.hidden }, '*');
+    } catch {}
+  };
+  const clearHtmlReveal = () => {
+    if (htmlRevealTimer) { clearTimeout(htmlRevealTimer); htmlRevealTimer = 0; }
+  };
+  const cancelSettle = () => {
+    if (settleRaf) { cancelAnimationFrame(settleRaf); settleRaf = 0; }
+    settleTries = 0;
+  };
+  const scheduleSettle = () => {
+    if (settleRaf || settleTries >= 8) return;
+    settleTries += 1;
+    settleRaf = requestAnimationFrame(() => {
+      settleRaf = 0;
+      if (!view) return;
+      try { footers = findFooters(); } catch { footers = []; }
+      render();
+    });
+  };
+  // Park the panel in-place while leaving New Conversation on the same scope so
+  // live HTML5 wallpapers stay decoded and resume instantaneously on return.
+  const hide = (keepSettle = false) => {
+    if (!keepSettle) cancelSettle();
+    hideTip();
+    if (host) host.style.display = 'none';
+    syncHtmlFrameVisibility(false);
+    showNative();
+  };
   const remove = () => {
+    cancelSettle();
+    clearHtmlReveal();
     showNative();
     resize?.disconnect();
     resize = null;
     htmlFrame?.remove();
     htmlFrame = null;
     htmlFrameKey = '';
+    htmlFrameVisible = true;
     rootLp = imgEl = imgInEl = imgOverlayEl = scrimEl = uiWrapEl = tipEl = tipTarget = null;
     host?.remove();
     host = null;
@@ -732,9 +815,16 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     }
     return matchMedia('(prefers-color-scheme: dark)').matches ? [26, 27, 30] : [255, 255, 255];
   };
+  const newConversationBox = () => {
+    for (const box of document.querySelectorAll('[data-testid="agent-input-box"]')) {
+      if (box.closest('[data-testid="conversation-view"], [data-side-panel-composer], [data-testid="subagent-tab-composer"], [data-testid="side-question-tab-content"], [data-testid="voice-dock-composer"]')) continue;
+      if (box.closest('[data-media-drop-scope]')) return box;
+    }
+    return null;
+  };
   const surface = () => {
     const item = footers.find(entry => !entry.hasView && entry.primary) || footers.find(entry => !entry.hasView);
-    const box = item?.footer.closest('[data-testid="agent-input-box"]');
+    const box = item?.footer.closest('[data-testid="agent-input-box"]') || newConversationBox();
     const owner = box?.closest('[data-media-drop-scope]');
     return box && owner ? { box, owner } : null;
   };
@@ -746,7 +836,7 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     const isFill = arrangement === 'horizontal-fill';
     const isCompactH = arrangement === 'horizontal-compact';
     const isVertical = arrangement === 'vertical';
-    const isRowBand = isFill || (isCompactH && (styleMode === 'glass' || styleMode === 'dock'));
+    const isRowBand = isFill || (hasImage && isCompactH && (styleMode === 'glass' || styleMode === 'dock'));
     const splitDir = isFill ? (isTop ? 'top' : 'bottom') : (isLeft ? 'left' : 'right');
     const palette = hasImage && !isHtml ? tints.get(wallpaper.key) : null;
     const mainColor = palette?.main || (Array.isArray(palette) ? palette : null);
@@ -755,6 +845,7 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       : mainColor;
     const base = saturate(mainColor || hexRgb(v.accent), 1.18);
     const edge = saturate(edgeColor || hexRgb(v.accent), 1.18);
+    const infoAlpha = (100 - clamp(Number.isFinite(v.infoTransparency) ? v.infoTransparency : 40, 0, 100)) / 100;
     const tint = mix(edge, bg, dark ? 0.52 : 0.56), tint2 = mix(base, bg, dark ? 0.78 : 0.80);
     const acc = dark ? mix(base, [255, 255, 255], 0.25) : mix(base, [0, 0, 0], 0.22);
     const fg = dark ? [230, 232, 236] : [34, 37, 43];
@@ -777,8 +868,25 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     const zoom = clamp(Number.isFinite(v.imageZoom) ? v.imageZoom : 100, 100, 300) / 100;
     const arrCls = isFill ? 'arr-fill' : isCompactH ? 'arr-compact' : 'arr-vertical';
     const cornerCls = `${isLeft ? 'h-left' : 'h-right'} ${isTop ? 'v-top' : 'v-bottom'} ${arrCls}`;
-    const cls = hasImage ? `st-${styleMode} ${cornerCls}${isSplit ? ` dir-${splitDir} edge-${imageEdge}` : ''}` : `bare ${cornerCls}`;
-    const lpStyle = `--lp-bg:${rgb(bg)};--lp-fg:${rgb(fg)};--lp-tint:${rgb(tint)};--lp-tint2:${rgb(tint2)};--lp-acc:${rgb(acc)};--lp-veil:${rgb(mix(base, bg, dark ? 0.82 : 0.86))};--lp-infow:${infoW}%;min-height:${minHeight}px`;
+    const cls = hasImage ? `st-${styleMode} ${cornerCls}${isSplit ? ` dir-${splitDir} edge-${imageEdge}` : ''}` : `bare ${cornerCls}${v.heat?.length ? ' has-heat' : ''}`;
+    const glassRgb = dark ? '18,20,28' : '255,255,255';
+    const dockRgb = dark ? '18,20,28' : '248,246,252';
+    const bareBgCss = infoAlpha === 0 ? 'transparent' : infoAlpha === 1 ? rgb(bg) : `rgba(${bg.join(',')},${infoAlpha.toFixed(2)})`;
+    const splitBgCss = bareBgCss;
+    const infoBlurCss = infoAlpha > 0 && infoAlpha < 1 ? 'blur(16px) saturate(135%)' : 'none';
+    const glassBgCss = infoAlpha === 0 ? 'transparent' : `rgba(${glassRgb},${infoAlpha.toFixed(2)})`;
+    const glassBorderCss = infoAlpha === 0 ? 'transparent' : (dark ? `rgba(255,255,255,${(0.14 * Math.min(1, infoAlpha * 1.4)).toFixed(2)})` : `rgba(255,255,255,${(0.68 * Math.min(1, infoAlpha * 1.3)).toFixed(2)})`);
+    const glassShadowCss = infoAlpha === 0 ? 'none' : (dark ? `0 6px 20px -10px rgba(0,0,0,${(0.38 * infoAlpha).toFixed(2)})` : `0 6px 20px -10px rgba(20,24,40,${(0.14 * infoAlpha).toFixed(2)})`);
+    const glassBlurCss = infoAlpha > 0 && infoAlpha < 1 ? 'blur(18px) saturate(140%)' : 'none';
+    const dockBgCss = infoAlpha === 0 ? 'transparent' : `rgba(${dockRgb},${infoAlpha.toFixed(2)})`;
+    const dockBorderCss = infoAlpha === 0 ? 'transparent' : (dark ? `rgba(255,255,255,${(0.13 * Math.min(1, infoAlpha * 1.4)).toFixed(2)})` : `rgba(255,255,255,${(0.66 * Math.min(1, infoAlpha * 1.3)).toFixed(2)})`);
+    const dockShadowCss = infoAlpha === 0 ? 'none' : (dark ? `0 8px 22px -12px rgba(0,0,0,${(0.44 * infoAlpha).toFixed(2)})` : `0 8px 22px -12px rgba(20,24,40,${(0.18 * infoAlpha).toFixed(2)})`);
+    const dockBlurCss = infoAlpha > 0 && infoAlpha < 1 ? 'blur(16px) saturate(135%)' : 'none';
+    const lpShadowCss = !hasImage
+      ? (infoAlpha === 0 ? 'none' : `0 12px 32px -16px rgba(20,24,40,${(0.24 * infoAlpha).toFixed(2)}),0 0 0 1px rgba(${dark ? '255,255,255' : '20,24,32'},${(0.10 * infoAlpha).toFixed(2)})`)
+      : '0 18px 50px -24px rgba(40,30,90,.35),0 0 0 1px var(--lp-line)';
+    const minHeightProp = minHeight > 0 ? `;min-height:${minHeight}px` : '';
+    const lpStyle = `--lp-bg:${rgb(bg)};--lp-fg:${rgb(fg)};--lp-tint:${rgb(tint)};--lp-tint2:${rgb(tint2)};--lp-acc:${rgb(acc)};--lp-veil:${rgb(mix(base, bg, dark ? 0.82 : 0.86))};--lp-infow:${infoW}%;--lp-bare-bg:${bareBgCss};--lp-split-bg:${splitBgCss};--lp-info-blur:${infoBlurCss};--lp-glass-bg:${glassBgCss};--lp-glass-border:${glassBorderCss};--lp-glass-shadow:${glassShadowCss};--lp-glass-blur:${glassBlurCss};--lp-dock-bg:${dockBgCss};--lp-dock-border:${dockBorderCss};--lp-dock-shadow:${dockShadowCss};--lp-dock-blur:${dockBlurCss};--lp-shadow:${lpShadowCss}${minHeightProp}`;
 
     const posterHtml = `<div class="poster"><div class="greet">${esc(v.greeting)}</div><div class="meta">${esc(time)} · ${esc(date)}</div></div>`;
     const pillHtml = `<div class="glass lp-pill"><div class="greet">${esc(v.greeting)}</div><div class="meta">${esc(time)} · ${esc(date)}</div></div>`;
@@ -845,7 +953,9 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     const kpiHtml = v.totals ? `<div class="kpi-strip"><div><b>${esc(v.totals.today)}</b><span class="cap">${esc(v.labels.today)}</span></div><div><b>${esc(v.totals.week)}</b><span class="cap">${esc(v.labels.week)}</span></div><div><b>${esc(v.totals.cache)}</b><span class="cap">${esc(v.labels.cache)}</span></div></div>` : '';
     let heatHtml = '';
     const cardW = host?.offsetWidth || v.width;
-    const sideInfoWidth = Math.max(120, Math.round(cardW * (hasImage ? infoW / 100 : 1)) - 36);
+    const sideInfoWidth = hasImage
+      ? Math.max(120, Math.round(cardW * infoW / 100) - 36)
+      : Math.min(Math.max(120, cardW - 36), isVertical ? 360 : 440);
     if (v.heat?.length) {
       const infoWidth = isRowBand
         ? (isCompactH ? Math.min(240, Math.max(140, Math.round(cardW * 0.34))) : Math.max(120, Math.round(cardW * 0.42) - 24))
@@ -863,7 +973,8 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       if (isRowBand) {
         heatHtml += `<div class="hm">${usageRow}${gridHtml}<span class="cap">${esc(caption)}</span></div>`;
       } else {
-        heatHtml += `<div class="hm"><div class="hm-cap"><span class="cap">${esc(caption)}</span>${usageRow}</div>${gridHtml}</div>`;
+        const hmW = !hasImage ? ` style="--lp-hm-w:${Math.min(Math.max(220, weeks * 13), 420)}px"` : '';
+        heatHtml += `<div class="hm"${hmW}><div class="hm-cap"><span class="cap">${esc(caption)}</span>${usageRow}</div>${gridHtml}</div>`;
       }
     } else if (kpiHtml) {
       // No heatmap: place 3-column KPI strip at top of model share (preferred), bottom of quota, or alone.
@@ -917,17 +1028,29 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
         imgInEl.style.transform = zoom !== 1 ? `scale(${zoom.toFixed(3)})` : '';
         imgInEl.style.transformOrigin = `${fx}% ${fy}%`;
         if (htmlFrameKey !== wallpaper.key) {
+          clearHtmlReveal();
           htmlFrame?.remove();
           htmlFrame = document.createElement('iframe');
           htmlFrame.className = 'img-html';
           htmlFrame.setAttribute('sandbox', 'allow-scripts');
           htmlFrame.setAttribute('referrerpolicy', 'no-referrer');
-          const comma = wallpaper.url.indexOf(',');
-          htmlFrame.srcdoc = comma >= 0 ? decodeBase64Utf8(wallpaper.url.slice(comma + 1)) : '';
-          imgInEl.appendChild(htmlFrame);
+          const frame = htmlFrame;
+          const reveal = () => {
+            if (frame !== htmlFrame) return;
+            clearHtmlReveal();
+            frame.classList.add('is-ready');
+          };
+          frame.addEventListener('load', () => {
+            syncHtmlFrameVisibility(htmlFrameVisible);
+            requestAnimationFrame(() => requestAnimationFrame(reveal));
+          }, { once: true });
+          htmlRevealTimer = setTimeout(reveal, 600);
+          frame.srcdoc = decodedHtmlFor(wallpaper.key, wallpaper.url);
+          imgInEl.appendChild(frame);
           htmlFrameKey = wallpaper.key;
         }
       } else {
+        clearHtmlReveal();
         if (htmlFrame) { htmlFrame.remove(); htmlFrame = null; htmlFrameKey = ''; }
         imgInEl.style.backgroundImage = `url(${wallpaper.url})`;
         imgInEl.style.backgroundPosition = `${fx}% ${fy}%`;
@@ -945,6 +1068,7 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       }
     } else {
       imgEl.hidden = true;
+      clearHtmlReveal();
       if (htmlFrame) { htmlFrame.remove(); htmlFrame = null; htmlFrameKey = ''; }
       imgOverlayEl.innerHTML = '';
     }
@@ -1001,7 +1125,11 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
   };
   function render() {
     const place = view ? surface() : null;
-    if (!place) { remove(); return; }
+    if (!place) {
+      if (view && host?.isConnected && scope?.isConnected) hide();
+      else remove();
+      return;
+    }
     // Wait until the expected wallpaper and its extracted tint are ready before
     // mounting so the panel never flashes a bare layout or wrong theme color.
     if (view.wallpaperKey) {
@@ -1057,7 +1185,8 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       resize = new ResizeObserver(() => render());
       resize.observe(scope);
     } else if (anchor && host.parentElement === scope && !(host.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-      scope.insertBefore(host, anchor);
+      if (typeof scope.moveBefore === 'function') scope.moveBefore(host, anchor);
+      else scope.insertBefore(host, anchor);
     }
     const area = scope.getBoundingClientRect(), input = place.box.getBoundingClientRect();
     const width = Math.round(Math.min(view.width, area.width - 48));
@@ -1065,15 +1194,16 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     const layout = ['top-left', 'bottom-left', 'top-right', 'bottom-right'].includes(view.layout) ? view.layout : 'bottom-right';
     const arrangement = width < 520 ? 'horizontal-fill' : (['vertical', 'horizontal-compact', 'horizontal-fill'].includes(view.arrangement) ? view.arrangement : 'horizontal-fill');
     const styleMode = ['glass', 'dock', 'split'].includes(view.style) ? view.style : 'split';
-    if (width < 320 || free < 200) { host.style.display = 'none'; showNative(); return; }
+    if (width < 320 || free < 200) { hide(true); scheduleSettle(); return; }
     host.style.display = 'block';
     host.style.width = width + 'px';
     const bg = backgroundOf(scope);
     const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5;
     if (view.wallpaperKey && wallpaper.key === view.wallpaperKey && wallpaper.kind === 'image') analyze(wallpaper.key, wallpaper.url);
     const minute = new Date().toDateString() + new Date().getHours() + ':' + new Date().getMinutes();
+    const hasWallpaper = Boolean(view.wallpaperKey && wallpaper.key === view.wallpaperKey && wallpaper.url);
     // A chosen height is a minimum: content never gets cut, and the card stays inside the free space.
-    const minHeight = view.height ? Math.max(0, Math.min(view.height, free - 32)) : 0;
+    const minHeight = hasWallpaper && view.height ? Math.max(0, Math.min(view.height, free - 32)) : 0;
     const key = [modelPeriod, minHeight, sig, wallpaper.key, tints.get(wallpaper.key) ? 1 : 0, width, layout, arrangement, styleMode, dark, bg.join(), minute].join('|');
     if (key !== rendered) {
       paint(view, layout, arrangement, styleMode, dark, bg, minHeight);
@@ -1108,7 +1238,9 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
     }
     const height = host.offsetHeight;
     // Centred in the free space above the composer; hidden when it would not fit.
-    if (height + 32 > free) { host.style.display = 'none'; showNative(); return; }
+    if (height + 32 > free) { hide(true); scheduleSettle(); return; }
+    cancelSettle();
+    syncHtmlFrameVisibility(true);
     hideNative(place.box, scope);
     host.style.left = Math.round(input.left - area.left + (input.width - width) / 2) + 'px';
     host.style.left = Math.round(clamp(parseFloat(host.style.left), 24, area.width - width - 24)) + 'px';
@@ -1116,19 +1248,21 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
   }
   // Mount in the same frame the New Conversation page appears, instead of waiting for the next
   // one-second sync: the data is already here, so the host's own greeting never flashes.
-  const newConversationBox = () => {
-    for (const box of document.querySelectorAll('[data-testid="agent-input-box"]')) {
-      if (box.closest('[data-testid="conversation-view"], [data-side-panel-composer], [data-testid="subagent-tab-composer"], [data-testid="side-question-tab-content"], [data-testid="voice-dock-composer"]')) continue;
-      if (box.closest('[data-media-drop-scope]')) return box;
-    }
-    return null;
-  };
   const check = () => {
     checkQueued = false;
     if (!view) return;
     const box = newConversationBox();
-    if (box && !host?.isConnected) { try { footers = findFooters(); } catch { footers = []; } render(); }
-    else if (!box && host) remove();
+    if (box) {
+      if (!host?.isConnected || host.style.display === 'none') {
+        try { footers = findFooters(); } catch { footers = []; }
+        render();
+      } else if (scope && box.closest('[data-media-drop-scope]') === scope) {
+        hideNative(box, scope);
+      }
+    } else if (host) {
+      if (host.isConnected && scope?.isConnected) hide();
+      else remove();
+    }
   };
   const watchPage = () => {
     if (view && !pageObserver && document.body) {
@@ -1150,12 +1284,13 @@ export function createLaunchPanelRuntime(cssText, findFooters = () => []) {
       const nextUrl = typeof url === 'string' && (url.startsWith('data:image/') || url.startsWith('data:text/html;base64,')) ? url : '';
       const kind = nextUrl.startsWith('data:text/html;base64,') ? 'html' : (nextUrl ? 'image' : '');
       wallpaper = { key: String(key || ''), kind, url: nextUrl };
+      if (kind !== 'html' || htmlSrcdocCache.key !== wallpaper.key) htmlSrcdocCache = { key: '', html: '' };
       if (kind === 'image' && nextUrl && wallpaper.key) analyze(wallpaper.key, nextUrl);
       rendered = '';
       render();
       return true;
     },
     state() { return { sig, wallpaperKey: wallpaper.key }; },
-    dispose() { view = null; watchPage(); remove(); },
+    dispose() { view = null; htmlSrcdocCache = { key: '', html: '' }; watchPage(); remove(); },
   };
 }

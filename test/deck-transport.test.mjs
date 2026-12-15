@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startDeckInjector, buildRuntimeBundle, createComposerOriginResolver } from '../agy-capsule/sidecars/agy_capsule/deck_injector.mjs';
@@ -23,8 +23,8 @@ test('composer discovery verifies the sidecar credential with the local LS, cach
   now += 3999; assert.equal(await resolve(), null); assert.equal(calls, 1);
   now++; assert.equal(await resolve(), null); assert.equal(calls, 2);
   accepted = true; now += 7999; assert.equal(await resolve(), null); assert.equal(calls, 2);
-  now++; assert.equal(await resolve(), 'https://127.0.0.1:5351');
-  now += 60000; assert.equal(await resolve(), 'https://127.0.0.1:5351'); assert.equal(calls, 3);
+  now++; assert.deepEqual(await resolve(), ['http://127.0.0.1:5352', 'https://127.0.0.1:5351']);
+  now += 60000; assert.deepEqual(await resolve(), ['http://127.0.0.1:5352', 'https://127.0.0.1:5351']); assert.equal(calls, 3);
   env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:5352'; accepted = false;
   assert.equal(await resolve(), null); assert.equal(calls, 4);
   env.ANTIGRAVITY_LS_ADDRESS = 'example.invalid:5352';
@@ -285,5 +285,151 @@ test('CDP pushes independent payloads to multiple split panes without moving the
     await injector?.stop();
     globalThis.fetch = originals.fetch; globalThis.WebSocket = originals.WebSocket; Date.now = originals.now;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('composer discovery falls back to daemon/ls_<hash>.json for SSH remote hubs and isolates remote vs local windows', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-ssh-hub-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const daemonDir = join(dir, 'daemon');
+  mkdirSync(daemonDir, { recursive: true });
+  writeFileSync(join(daemonDir, 'ls_0000000000000001.json'), JSON.stringify({
+    pid: 1001, httpPort: 39000, httpsPort: 37000, csrfToken: 'other-hub',
+  }));
+  writeFileSync(join(daemonDir, 'ls_14b5b8b4e06bc747.json'), JSON.stringify({
+    pid: 46428, httpPort: 39077, httpsPort: 37887, csrfToken: 'remote-hub',
+  }));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '51454\n');
+  const env = { ANTIGRAVITY_LS_ADDRESS: 'localhost:39077', ANTIGRAVITY_CSRF_TOKEN: 'ssh-sidecar-token' };
+
+  const resolve = createComposerOriginResolver([dir], env);
+  const connectedIds = [];
+  const originals = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
+  class FakeSocket {
+    constructor(url) {
+      this.id = new URL(url).pathname.split('/').at(-1);
+      connectedIds.push(this.id);
+      this.readyState = 0;
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw) {
+      const { id, method } = JSON.parse(raw);
+      if (method === 'Page.getFrameTree') {
+        this.onmessage({ data: JSON.stringify({ id, result: { frameTree: { frame: { id: 'f1' } } } }) });
+      } else if (method === 'Runtime.enable') {
+        this.onmessage({ data: JSON.stringify({ method: 'Runtime.executionContextCreated', params: { context: { origin: 'https://127.0.0.1:37887', uniqueId: 'ctx-1', auxData: { isDefault: true, frameId: 'f1' } } } }) });
+        this.onmessage({ data: JSON.stringify({ id, result: {} }) });
+      } else {
+        this.onmessage({ data: JSON.stringify({ id, result: { result: { value: null } } }) });
+      }
+    }
+    close() { if (this.readyState !== 3) { this.readyState = 3; queueMicrotask(() => this.onclose?.()); } }
+  }
+  globalThis.WebSocket = FakeSocket;
+  globalThis.fetch = async (url, opts) => {
+    if (url.endsWith('/RetrieveUserQuotaSummary')) {
+      return new Response(null, { status: opts.headers['x-codeium-csrf-token'] === 'ssh-sidecar-token' ? 200 : 403 });
+    }
+    return {
+      ok: true,
+      json: async () => [
+        { id: 'remote-win', type: 'page', url: 'https://127.0.0.1:37887/c/05350698-3afe-44cc-962e-730310744d34', webSocketDebuggerUrl: 'ws://127.0.0.1:51454/devtools/page/remote-win' },
+        { id: 'local-win', type: 'page', url: 'https://127.0.0.1:51478/c/fad36c8a-0252-4adb-bd1b-e3a33d11f533', webSocketDebuggerUrl: 'ws://127.0.0.1:51454/devtools/page/local-win' },
+      ],
+    };
+  };
+  let injector;
+  try {
+    assert.deepEqual(await resolve(), ['http://127.0.0.1:39077', 'https://127.0.0.1:37887']);
+    injector = startDeckInjector(async () => ({ contextTokens: 100 }), { productRoots: [dir], env, portFile, instanceTs: 1000 });
+    await injector.tick();
+    assert.deepEqual(connectedIds, ['remote-win'], 'must only connect to the SSH remote window matching ls_<hash>.json ports');
+  } finally {
+    await injector?.stop();
+    globalThis.fetch = originals.fetch; globalThis.WebSocket = originals.WebSocket;
+  }
+});
+
+test('composer discovery matches Desktop 2.40+ HTTP hub windows (with or without httpsPort) and isolates other ports', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-http-hub-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const daemonDir = join(dir, 'daemon');
+  mkdirSync(daemonDir, { recursive: true });
+  writeFileSync(join(daemonDir, 'hub_5432.json'), JSON.stringify({
+    pid: 2001, httpPort: 5432, httpsPort: 5431, csrfToken: 'hub-only',
+  }));
+  writeFileSync(join(daemonDir, 'hub_5433.json'), JSON.stringify({
+    pid: 2002, httpPort: 5433, csrfToken: 'http-only',
+  }));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '12347\n');
+
+  const env = { ANTIGRAVITY_LS_ADDRESS: 'localhost:5432', ANTIGRAVITY_CSRF_TOKEN: 'sidecar-token' };
+  const owner = Date.now(), hash = buildRuntimeBundle(owner).hash;
+  const connectedIds = [];
+  const navigation = [];
+  let injections = 0, pushes = 0, installed = false;
+  const existing = '00000000-0000-0000-0000-000000000000';
+  const nextChat = '00400000-0000-0000-0000-000000000001';
+  const originals = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
+  class FakeSocket {
+    constructor(url) {
+      this.id = new URL(url).pathname.split('/').at(-1);
+      connectedIds.push(this.id);
+      this.readyState = 0;
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw) {
+      const { id, method, params: { expression } = {} } = JSON.parse(raw);
+      if (method === 'Page.getFrameTree') {
+        this.onmessage({ data: JSON.stringify({ id, result: { frameTree: { frame: { id: 'f1' } } } }) });
+      } else if (method === 'Runtime.enable') {
+        this.onmessage({ data: JSON.stringify({ method: 'Runtime.executionContextCreated', params: { context: { origin: 'http://127.0.0.1:5432', uniqueId: 'ctx-http', auxData: { isDefault: true, frameId: 'f1' } } } }) });
+        this.onmessage({ data: JSON.stringify({ id, result: {} }) });
+      } else if (method === 'Runtime.evaluate') {
+        let value = null;
+        if (expression === 'location.pathname') value = '/c/' + existing;
+        else if (expression.includes('location.assign(')) { navigation.push(expression); value = true; }
+        else if (expression.includes('function installRuntime')) { injections++; installed = true; value = true; }
+        else if (expression.includes('.readState(')) value = installed ? { owner, hash, path: '/c/' + existing, hasFooter: true } : null;
+        else if (expression.includes('.apply(')) { pushes++; value = true; }
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id, result: { result: { value } } }) }));
+      } else {
+        this.onmessage({ data: JSON.stringify({ id, result: {} }) });
+      }
+    }
+    close() { if (this.readyState !== 3) { this.readyState = 3; queueMicrotask(() => this.onclose?.()); } }
+  }
+  globalThis.WebSocket = FakeSocket;
+  globalThis.fetch = async (url, opts) => {
+    if (url.endsWith('/RetrieveUserQuotaSummary')) {
+      return new Response(null, { status: opts.headers['x-codeium-csrf-token'] === 'sidecar-token' ? 200 : 403 });
+    }
+    return {
+      ok: true,
+      json: async () => [
+        { id: 'http-hub', type: 'page', url: 'http://127.0.0.1:5432/c/' + existing, webSocketDebuggerUrl: 'ws://127.0.0.1:12347/devtools/page/http-hub' },
+        { id: 'other-http', type: 'page', url: 'http://127.0.0.1:7777/', webSocketDebuggerUrl: 'ws://127.0.0.1:12347/devtools/page/other-http' },
+        { id: 'other-https', type: 'page', url: 'https://127.0.0.1:7777/', webSocketDebuggerUrl: 'ws://127.0.0.1:12347/devtools/page/other-https' },
+      ],
+    };
+  };
+  let injector;
+  try {
+    const resolveHttpOnly = createComposerOriginResolver([dir], { ANTIGRAVITY_LS_ADDRESS: 'localhost:5433', ANTIGRAVITY_CSRF_TOKEN: 'sidecar-token' });
+    assert.deepEqual(await resolveHttpOnly(), ['http://127.0.0.1:5433']);
+
+    injector = startDeckInjector(async () => ({ contextTokens: 100 }), { productRoots: [dir], env, portFile, instanceTs: owner });
+    await injector.tick();
+    assert.deepEqual(connectedIds, ['http-hub']);
+    assert.equal(injections, 1);
+    assert.equal(pushes, 1);
+    assert.equal(injector.status(), 'ok');
+    assert.equal(await injector.openConversation(nextChat, existing), true);
+    assert.match(navigation.at(-1), /location\.assign\("http:\/\/127\.0\.0\.1:5432\/c\/00400000-/);
+  } finally {
+    await injector?.stop();
+    globalThis.fetch = originals.fetch; globalThis.WebSocket = originals.WebSocket;
   }
 });

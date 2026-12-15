@@ -4,6 +4,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
   const button = get('check');
   const toggle = get('notify');
   const disabledNote = get('disabled-note');
+  const capsuleToggle = get('capsule');
   const message = get('status');
   const notice = get('notice');
   const details = get('available');
@@ -16,7 +17,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
   const diagnosticsField = get('diagnostics');
   const summaryList = get('summary');
   const escHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let t = {}, enabled = false, nextAutoAt = 0;
+  let t = {}, enabled = false, capsuleEnabled = true, nextAutoAt = 0;
   let autoBusy = false, manualBusy = false, manualResult, update, dismissed;
   let revision = 0, installResult;
   let copiedResult, copyState, copyKind, copyRequest = 0;
@@ -36,6 +37,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
       toggle.disabled = true;
       dismiss.disabled = true;
       updateButton.disabled = true;
+      if (capsuleToggle) capsuleToggle.disabled = true;
       notice.hidden = true;
       if (disabledNote) {
         setText(disabledNote, t.versionDisabled || '');
@@ -51,6 +53,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     const checkFailed = state === 'check-error';
     button.disabled = manualBusy || busy;
     toggle.disabled = busy;
+    if (capsuleToggle) capsuleToggle.disabled = busy || !enabled;
     dismiss.disabled = busy || manualBusy;
     updateButton.disabled = busy;
     setText(button, t[manualBusy ? 'versionChecking' : 'versionCheck']);
@@ -58,6 +61,12 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
     toggle.title = t.notifyUpdatesHelp;
     toggle.dataset.active = String(enabled);
     toggle.setAttribute('aria-pressed', String(enabled));
+    if (capsuleToggle) {
+      setText(capsuleToggle, t.versionCapsule);
+      capsuleToggle.title = t.versionCapsuleHelp;
+      capsuleToggle.dataset.active = String(enabled && capsuleEnabled);
+      capsuleToggle.setAttribute('aria-pressed', String(enabled && capsuleEnabled));
+    }
     updateButton.hidden = !checkFailed && !['available', 'updating', 'error'].includes(state);
     setText(updateButton, state === 'updating' ? t.versionUpdating : checkFailed || installFailed ? t.versionRetry : t.versionUpdate);
     const updateError = {
@@ -126,6 +135,7 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
       if (!update?.manual && !installing()) update = null;
     }
     enabled = prefs.notifyUpdates === true;
+    capsuleEnabled = prefs.showUpdateCapsule !== false;
     render();
   }
   async function checkAutomatically() {
@@ -211,6 +221,9 @@ export function createVersionPanel(root, check, saveSettings, install, now = Dat
   copyButton.addEventListener('click', () => copyFailure('diagnostics'));
   promptButton.addEventListener('click', () => copyFailure('prompt'));
   toggle.addEventListener('click', () => { if (!disabled) saveSettings({ notifyUpdates: !enabled }); });
+  if (capsuleToggle) capsuleToggle.addEventListener('click', () => {
+    if (!disabled && !capsuleToggle.disabled) saveSettings({ showUpdateCapsule: !capsuleEnabled });
+  });
   dismiss.addEventListener('click', () => {
     if (dismiss.disabled) return;
     dismissed = update?.latestVersion;

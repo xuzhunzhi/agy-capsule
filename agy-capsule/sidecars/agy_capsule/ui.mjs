@@ -45,6 +45,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       showDesktopPet: 'Windows desktop',
       desktopPetTip: 'Show a draggable desktop pet for chat activity and quick prompts.',
       notifyUpdates: 'Update alerts', notifyUpdatesHelp: 'Check GitHub automatically and show new releases in the sidebar. Turning this off stops background checks.',
+      versionCapsule: 'Update capsule', versionCapsuleHelp: 'Show update alerts in the chat input bar. Turning off Update alerts hides this capsule and remembers your choice. Other capsules are unaffected.',
       versionCheck: 'Check updates', versionChecking: 'Checking…', versionUpToDate: 'Up to date',
       versionAvailable: 'Update available', versionChanges: "What's new", versionRelease: 'Release notes', versionDismiss: 'Not now', versionClose: 'Dismiss notice',
       versionUpdate: 'Update', versionUpdating: 'Updating…', versionUpdated: 'Update complete. Reloading…',
@@ -77,6 +78,11 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       sidebarStats: 'Statistics', sidebarSettings: 'Settings', sidebarFx: 'Models', sidebarNavigation: 'Sidebar view',
       settingsLanguage: 'Settings language', modelEffortPicker: 'Enhanced model capsule', nativeModelCapsule: 'Revert to native model capsule', nativeModelCapsuleTip: 'Reverting temporarily disables all features on this page.', hideModelTags: 'Hide model tags', hideDefaultEffort: 'Hide default effort', customizeModelList: 'Customize models', modelPickerEmpty: 'Enable the footer capsule and open an existing conversation to list its models.', modelPickerUnconfirmed: 'Selection unconfirmed. Check the native menu.', highlightActiveModel: 'Highlight active model', childRequestModel: 'Model used in the last request',
       hideUnavailableQuota: 'Hide absent quota windows',
+      showGeminiResets: 'Show Gemini reset updates',
+      showGeminiResetsSource: 'Source link',
+      showGeminiResetsTip: 'Automatically checks gemini-resets.com while active. Pin the quota panel to open the original posts.',
+      exportQuotaJson: 'Export quota JSON for external tools',
+      exportQuotaJsonTip: 'Exports to ~/.gemini/config/agy-capsule/quota-export.json from the existing cache when enabled and on normal quota refreshes. Cached data may be stale when Antigravity is inactive. Disable the source in your external HUD when turning this off.',
       showCacheHitInFooter: 'Cache hit rate', cacheHitDecimal: '1 decimal', cacheMissSuffix: ' ({n} miss)', compactionPrefix: '{n} comp · ', avgSpeedLabel: 'Session avg', showAvgTps: 'Session avg', showCompactionCount: 'Compaction count', showConversationUsage: 'Session usage', avgSpeedTip: 'Weighted average output speed across measured requests in this session (± standard deviation).', convUsageLabel: 'This chat', convUsageRequests: '{n} reqs', usageUncached: 'Uncached', usageCacheRead: 'Cache read', usageOutput: 'Output',
       cacheHitRate: 'Cache hit rate',
       showCacheWarnings: 'Cache expiry alert',
@@ -98,7 +104,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: 'The request failed authentication or permission checks. Check sign-in and account access.',
       detail_service_unavailable: 'The model service is temporarily unavailable. Retry later or switch models.',
       detail_unknown: 'The model request failed, but the reported information does not identify a known cause.',
-      showSpeed: 'Generation speed', showRequestMetrics: 'Last request', showUsageCapsule: 'Show this capsule', showUsageCapsuleTip: 'Controls whether the usage capsule appears in the chat input bar; does not affect the persistent usage panels in the sidebar.', usageCapsule: 'Today’s usage', showUsageActivity: 'By date', showModelUsage: 'By model', showUsageCost: 'Equivalent API cost', usageTooltipDelay: 'Hover tooltip delay', usageTooltipDelayTip: 'Wait 1 second before showing usage chart hover tooltips. Off by default (shows immediately).',
+      showSpeed: 'Generation speed', showRequestMetrics: 'Last request', showUsageCapsule: 'Show this capsule', showUsageCapsuleTip: 'Controls whether the usage capsule appears in the chat input bar; does not affect the persistent usage panels in the sidebar.', usageCapsule: 'Today’s usage', showUsageActivity: 'By date', showModelUsage: 'By model', showUsageCost: 'Equivalent API cost', showQuotaHistory: 'Plan quota history', showQuotaHistoryTip: 'Records official subscription quota snapshots locally while Antigravity is active and plots 5h / weekly bars in Statistics. Excludes third-party APIs and pay-as-you-go. Turning off stops recording while keeping saved history.', usageTooltipDelay: 'Hover tooltip delay', usageTooltipDelayTip: 'Wait 1 second before showing usage chart hover tooltips. Off by default (shows immediately).',
       speedAnimation: 'Effects',
       saveFailed: 'Could not save. Please try again.',
       panelAuthFailed: 'This panel is not authorized and cannot display statistics. Close it and reopen agy-capsule from Antigravity. (S1)',
@@ -126,7 +132,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       outputTip: "Output of latest request",
       ttftTip: "First-token wait to total duration of the latest request.",
       totalTimeTip: "Request duration (TTFT + stream); excludes tool execution.",
-      appearanceSection: 'Global appearance', featuresSection: 'Features', sessionCapsuleSection: 'Session capsule', quotaCapsuleSection: 'Quota capsule', alertCapsuleSection: 'Alert capsule', chatWindowSection: 'Chat window', usageSection: 'Usage capsule',
+      appearanceSection: 'Global appearance', featuresSection: 'Features', sessionCapsuleSection: 'Session', quotaCapsuleSection: 'Quota', alertCapsuleSection: 'Alerts', chatWindowSection: 'Chat window', usageSection: 'Usage',
+      surfaceCapsule: 'Capsule', surfaceSidebar: 'Sidebar', surfaceCapsuleTip: 'Show in input bar capsule', surfaceSidebarTip: 'Show in sidebar',
+      sidebarEmptyTitle: 'No sidebar modules enabled', sidebarEmptyAction: 'Open settings',
       fxSliderSection: 'Effort slider', fxOrchestratorSection: 'Orchestrator capsule', fxPreviewSection: 'Live preview',
       effortMotion: 'Animation speed', motionFast: 'Fast', motionFull: 'Slow',
       effortTicks: 'Tier marks', ticksHighlight: 'Bright', ticksDim: 'Dim', ticksHidden: 'Hidden',
@@ -158,6 +166,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       turnSectionTip: 'Aggregates requests, elapsed wall time, write, and thinking tokens from your latest user message to completion.',
       usageSectionTip: 'Reads local conversation databases in the current product folder only when enabled and Statistics is open. Totals include cache reads (no direct conversion to quota), exclude deleted chats, stay in memory only, and are not a bill.',
       inputPetSection: 'Pet [Experimental, AI-chan coming soon]', inputPet: 'Top-right of input box', inputPetTip: 'A small pixel cat stands on the top-right corner of the input box and follows the conversation: idle, working, done, error, and asleep after 10 minutes. Click it for a little hop.', inputPetKind: 'Look', inputPetKindSprite: 'Pixel cat', inputPetKindCustom: 'My pictures', inputPetSize: 'Size', inputPetCustomHint: 'One picture per state; Idle is used when a state has none. GIF, APNG and animated WebP play as they are.',
+      sshSection: 'SSH Remote', sshBridgeEnabled: 'Auto SSH CDP bridge', sshBridgeTip: 'Automatically reverse-forward your local Antigravity debugging port over SSH so remote Linux hosts can render footer capsules. Runs on the local desktop host; leave targets blank to auto-detect active Antigravity SSH connections.', sshBridgeTargets: 'SSH hosts (optional)', sshBridgeTargetsHint: 'Leave blank to auto-detect, or enter ~/.ssh/config aliases (comma-separated)', sshBridgeRestart: 'Restart bridge', sshBridgeRestarting: 'Restarting...', sshBridgeStatusRemote: 'Remote host session (managed by local Antigravity)', sshBridgeStatusDisabled: 'Disabled', sshBridgeStatusWaitingCdp: 'Waiting for local --remote-debugging-port', sshBridgeStatusIdle: 'No active Antigravity SSH session detected', sshBridgeStatusRunning: 'Bridging', sshBridgeStatusReconnecting: 'Reconnecting',
       petState_idle: 'Idle', petState_running: 'Working', petState_done: 'Done', petState_failed: 'Error', petState_sleeping: 'Asleep',
       pet_idle: 'Here with you', pet_running: 'Working on it…', pet_done: 'All done!', pet_failed: 'Something went wrong…', pet_sleeping: 'Asleep zzz',
       launchSection: 'Launch panel', launchPanel: 'Show launch panel on new conversations', launchPanelTip: 'A card above the input box on the New Conversation page: greeting, quota, usage and activity. Usage and activity read the same local conversation files as Usage history, only while the panel is on.',
@@ -167,17 +176,22 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       launchStyle: 'Style', launchStyleGlass: 'Floating glass', launchStyleDock: 'Frosted dock', launchStyleSplit: 'Clean split',
       launchHeaderStyle: 'Greeting style', launchHeaderPoster: 'Top-left poster', launchHeaderPosterBottom: 'Bottom-left poster', launchHeaderPosterTopRight: 'Top-right poster', launchHeaderPosterBottomRight: 'Bottom-right poster', launchHeaderPill: 'Bottom-left pill', launchHeaderPillBottomRight: 'Bottom-right pill', launchHeaderPillTopLeft: 'Top-left pill', launchHeaderPillTopRight: 'Top-right pill', launchHeaderInfoTop: 'Info header',
       launchImageEdge: 'Image edge', launchEdgeCrisp: 'Crisp hairline', launchEdgeFrame: 'Inset frame',
-      launchPanelWidth: 'Card width', launchWidthNarrow: 'Narrow', launchWidthWide: 'Wide', launchPanelHeight: 'Card height', launchHeightAuto: 'Short', launchHeightTall: 'Tall', launchInfoWidth: 'Info width', launchImageSmall: 'Small', launchImageLarge: 'Large', launchFocusY: 'Image focus', launchFocusTop: 'Top', launchFocusBottom: 'Bottom',
+      launchPanelWidth: 'Card width', launchWidthNarrow: 'Narrow', launchWidthWide: 'Wide', launchPanelHeight: 'Card height', launchHeightAuto: 'Short', launchHeightTall: 'Tall', launchInfoWidth: 'Info width', launchInfoTransparency: 'Info transparency', launchImageSmall: 'Small', launchImageLarge: 'Large', launchFocusY: 'Image focus', launchFocusTop: 'Top', launchFocusBottom: 'Bottom',
       launchCropTitle: 'Adjust wallpaper framing', launchCropHint: 'Drag to pan, scroll or slide to zoom', launchCropZoom: 'Zoom', launchCropReset: 'Reset', launchCropCancel: 'Cancel', launchCropSave: 'Apply',
       launchGreeting: 'Greeting', launchGreetingHint: 'Greeting: leave empty for "Good afternoon". Separate several with | to rotate daily. Use {period}, {weekday} or {date}.',
       launchShowQuota: 'Quota', launchShowUsage: 'Usage', launchShowHeatmap: 'Activity', launchShowModels: 'Model share',
       launchModelsStyle: 'Model share bar', launchModelsVertical: 'Vertical links', launchModelsHorizontal: 'Compact bar',
+      bgWallpaperSection: 'Background wallpaper', bgWallpaperEnabled: 'Custom window wallpaper',
+      bgWallpaper: 'Wallpaper gallery', bgWallpaperPick: 'Add image / GIF…', bgWallpaperCrop: 'Adjust crop',
+      bgWallpaperPreset: 'Scope preset', bgWallpaperPresetInner: 'Inner frame', bgWallpaperPresetOuter: 'Outer frame', bgWallpaperPresetAll: 'Full window',
+      bgInnerOpacity: 'Inner transparency', bgOuterOpacity: 'Outer transparency', bgBlur: 'Backdrop blur',
+      bgWallpaperHint: 'Supports static images & animated GIF / WebP / APNG (max 8 MB). Adjust inner & outer frame transparency independently (0–100%).',
       lpFiveHours: '5h', lpWeekly: 'Week', lpResetsIn: 'resets in {t}', lpToday: 'Today', lpWeek: 'This week', lpCache: 'Cache', lpWeeks: 'Last {n} weeks', lpActive: '{d} active days',
       lpPaceAhead: '{n}% more left than an even pace', lpModels: 'Model share', lpPeriodWeek: 'Week', lpPeriodMonth: 'Month', lpPeriodAll: 'All', lpOtherModels: 'Other', lpNoUsage: 'No usage yet', lpPaceBehind: '{n}% less left than an even pace',
       fontFamily: 'Font', themeColor: 'Theme color', fontSourceHan: 'Noto Sans SC / Source Han', fontGoogleSans: 'Google Sans', fontSystem: 'System', fontCustom: 'Custom', fontPresets: 'Presets', customFont: 'Custom font', customLatinFont: 'Latin / Numbers', customCjkFont: 'Chinese (CJK)', customLatinFontPlaceholder: 'Optional, e.g. Inter, Google Sans', customCjkFontPlaceholder: 'Default: Noto Sans SC / Source Han',
       otherFeaturesSection: 'Other features', customBubbleColor: 'Bubble color follows theme', customBubbleColorHint: 'Applies the global theme color to user bubbles and reply accents; hover a message dot to override individually.', bubbleColorNone: 'Theme', bubblePreviewUser: 'How do I fix this build error?', bubblePreviewAgent: 'Checking the stack trace and related files…',
       panelLayout: 'Panel height', naturalLayout: 'Natural', matchedLayout: 'Matched',
-      panelAnimation: 'Panel fade-in', animNone: 'None', animSlow: 'Slow', animFast: 'Fast', panelShadow: 'Panel shadow', shadowNone: 'None', shadowSubtle: 'Light', shadowRich: 'Deep', hoverModelMenu: 'Open model menu on hover',
+      panelAnimation: 'Panel fade-in', animNone: 'None', animSlow: 'Slow', animFast: 'Fast', panelShadow: 'Panel shadow', shadowNone: 'None', shadowSubtle: 'Light', shadowRich: 'Deep', panelTransparency: 'Panel transparency', panelBgColor: 'Panel background', panelBgLight: 'Day', panelBgDark: 'Night', panelBgReset: 'Reset to default', hoverModelMenu: 'Open model menu on hover',
       density: 'Panel spacing', compact: 'Compact', standard: 'Standard', spacious: 'Spacious',
       quotaIndicator: 'Quota indicator', cacheIndicator: 'Cache indicator', cacheIndicatorIcon: 'Icon', ring: 'Ring', bar: 'Bar',
       labelCase: 'Label casing', lowercase: 'Lowercase', titlecase: 'Title case',
@@ -228,6 +242,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       showDesktopPet: 'Windows 桌面',
       desktopPetTip: '在桌面显示可拖动的桌宠，用于查看会话状态或发起新对话。',
       notifyUpdates: '更新提醒', notifyUpdatesHelp: '自动查询 GitHub 并在侧栏提示新版本；关闭后不再后台检查。',
+      versionCapsule: '更新胶囊', versionCapsuleHelp: '在输入框底部显示更新提醒。关闭「更新提醒」时一起隐藏，重新开启后恢复原来的选择；不影响其他胶囊。',
       versionCheck: '检查更新', versionChecking: '检查中…', versionUpToDate: '已是最新版本',
       versionAvailable: '发现新版本', versionChanges: '更新内容', versionRelease: '版本说明', versionDismiss: '暂不更新', versionClose: '关闭提示',
       versionUpdate: '更新', versionUpdating: '更新中…', versionUpdated: '更新完成，正在重新加载…',
@@ -260,6 +275,11 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       sidebarStats: '统计', sidebarSettings: '设置', sidebarFx: '模型', sidebarNavigation: 'Sidebar 页面',
       settingsLanguage: '设置语言', modelEffortPicker: '优化模型胶囊', nativeModelCapsule: '退回原生模型胶囊', nativeModelCapsuleTip: '退回后本页所有功能均暂时失效', hideModelTags: '隐藏模型标签', hideDefaultEffort: '隐藏默认强度', customizeModelList: '定制模型列表', modelPickerEmpty: '请启用底栏胶囊并打开已有对话，以列出该对话可用的模型。', modelPickerUnconfirmed: '尚未确认切换，请查看原生菜单。', highlightActiveModel: '突出当前模型', childRequestModel: '最近一次请求使用的模型',
       hideUnavailableQuota: '隐藏不存在的配额',
+      showGeminiResets: '显示 Gemini 重置动态',
+      showGeminiResetsSource: '显示来源链接',
+      showGeminiResetsTip: '窗口活跃时自动查询 gemini-resets.com。点击固定额度面板后可打开原帖。',
+      exportQuotaJson: '导出配额 JSON 供外部工具使用',
+      exportQuotaJsonTip: '开启时复用已有缓存，随后随正常额度刷新导出到 ~/.gemini/config/agy-capsule/quota-export.json。Antigravity 未激活时数据可能过期；关闭本功能时请同时关闭外部 HUD 的数据源。',
       showCacheHitInFooter: '缓存命中率', cacheHitDecimal: '保留一位小数', cacheMissSuffix: ' ({n} 未命中)', compactionPrefix: '{n} 压·', avgSpeedLabel: '全对话平均', showAvgTps: '全对话均值', showCompactionCount: '显示压缩轮数', showConversationUsage: '全对话累计', avgSpeedTip: '本对话所有已测请求的加权平均生成速度（± 标准差）。', convUsageLabel: '全对话累计', convUsageRequests: '{n} 次', usageUncached: '非缓存输入', usageCacheRead: '缓存输入', usageOutput: '输出',
       cacheHitRate: '缓存命中率',
       showCacheWarnings: '缓存过期提醒',
@@ -281,7 +301,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: '本次请求未通过验证或权限检查，请检查登录状态和账号权限。',
       detail_service_unavailable: '模型服务暂不可用，可稍后重试或切换其他模型。',
       detail_unknown: '本次模型请求失败，但报告的信息不足以识别已知原因。',
-      showSpeed: '生成速度', showRequestMetrics: '最近请求', showUsageCapsule: '显示该胶囊', showUsageCapsuleTip: '决定输入框中是否显示用量胶囊，不影响侧栏的常驻显示。', usageCapsule: '今日用量', showUsageActivity: '按日期统计', showModelUsage: '按模型统计', showUsageCost: '等效 API 价格', usageTooltipDelay: '悬浮提示延迟', usageTooltipDelayTip: '开启后鼠标悬停在用量图表上需等待 1 秒才弹出提示卡片；默认关闭（立即显示）。',
+      showSpeed: '生成速度', showRequestMetrics: '最近请求', showUsageCapsule: '显示该胶囊', showUsageCapsuleTip: '决定输入框中是否显示用量胶囊，不影响侧栏的常驻显示。', usageCapsule: '今日用量', showUsageActivity: '按日期统计', showModelUsage: '按模型统计', showUsageCost: '等效 API 价格', showQuotaHistory: '套餐额度历史', showQuotaHistoryTip: '在活跃使用时本地记录官方订阅套餐额度变化，并在统计页展示 5 小时 / 每周柱状图。不计入第三方 API 与按量计费。关闭后停止采集与计算，但保留已保存的历史文件。', usageTooltipDelay: '悬浮提示延迟', usageTooltipDelayTip: '开启后鼠标悬停在用量图表上需等待 1 秒才弹出提示卡片；默认关闭（立即显示）。',
       speedAnimation: '动效',
       saveFailed: '保存失败，请重试。',
       panelAuthFailed: '此面板未获授权，无法显示统计。请关闭侧栏，再从 Antigravity 中重新打开 agy-capsule。（S1）',
@@ -309,7 +329,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       outputTip: "最近一次请求输出",
       ttftTip: "首字等待耗时 – 单次请求总耗时（已包含首字等待）。",
       totalTimeTip: "请求总耗时（首字等待 + 流式输出，不含工具执行）。",
-      appearanceSection: '全局外观', featuresSection: '功能', sessionCapsuleSection: '会话胶囊', quotaCapsuleSection: '额度胶囊', alertCapsuleSection: '提醒胶囊', chatWindowSection: '聊天窗口', usageSection: '用量胶囊',
+      appearanceSection: '全局外观', featuresSection: '功能', sessionCapsuleSection: '会话', quotaCapsuleSection: '额度', alertCapsuleSection: '提醒', chatWindowSection: '聊天窗口', usageSection: '用量',
+      surfaceCapsule: '胶囊', surfaceSidebar: '侧栏', surfaceCapsuleTip: '在输入框底部显示胶囊', surfaceSidebarTip: '在侧边栏中显示',
+      sidebarEmptyTitle: '当前未开启任何侧边栏模块', sidebarEmptyAction: '前往设置',
       fxSliderSection: '思考强度滑条', fxOrchestratorSection: 'Orchestrator 胶囊', fxPreviewSection: '实时预览',
       effortMotion: '动画速度', motionFast: '快速', motionFull: '慢速',
       effortTicks: '刻度点', ticksHighlight: '亮白显示', ticksDim: '全部同色', ticksHidden: '隐藏',
@@ -341,6 +363,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       turnSectionTip: '从最近一条用户消息到结束，按整轮累计请求数、耗时、写入与思考。',
       usageSectionTip: '仅在开启且打开统计页时读取当前产品目录的本机对话文件，结果不落盘、不上传。合计包含缓存读取（与额度消耗无直接换算），不含已删除对话，不等于账单。',
       inputPetSection: '桌宠【实验性，后续补入AI娘】', inputPet: '输入框右上角', inputPetTip: '一只像素小猫站在输入框右上角，跟着对话变化：空闲、工作中、完成、出错，闲置 10 分钟后睡着。点它会跳一下。', inputPetKind: '形象', inputPetKindSprite: '像素猫', inputPetKindCustom: '我的图片', inputPetSize: '大小', inputPetCustomHint: '每个状态一张图，没设的状态用「空闲」的图。GIF、APNG、WebP 动图会直接播放。',
+      sshSection: 'SSH 远程', sshBridgeEnabled: '自动 SSH 调试端口转发', sshBridgeTip: '在本地电脑后台自动通过 SSH 反向转发本地调试端口，让远程 Linux 上的插件直接显示底栏胶囊。目标主机留空时自动探测 Antigravity 的 SSH 连接。', sshBridgeTargets: 'SSH 目标主机（可选）', sshBridgeTargetsHint: '留空自动探测，或填 ~/.ssh/config 别名（逗号分隔）', sshBridgeRestart: '重启转发', sshBridgeRestarting: '正在重启...', sshBridgeStatusRemote: '当前为远程主机（由本地 Antigravity 托管转发）', sshBridgeStatusDisabled: '已关闭', sshBridgeStatusWaitingCdp: '等待本地 --remote-debugging-port', sshBridgeStatusIdle: '未检测到活跃的 Antigravity SSH 连接', sshBridgeStatusRunning: '转发中', sshBridgeStatusReconnecting: '重连中',
       petState_idle: '空闲', petState_running: '工作中', petState_done: '完成', petState_failed: '出错', petState_sleeping: '睡着',
       pet_idle: '在这儿陪你', pet_running: '正在努力…', pet_done: '完成啦！', pet_failed: '出错了…', pet_sleeping: '睡着了 zzz',
       launchSection: '启动面板', launchPanel: '新对话页显示启动面板', launchPanelTip: '在新对话页输入框上方显示一张卡片：问候、额度、用量和活跃度。用量与活跃度读取的本机对话文件与「用量统计」相同，只在面板开启时读取。',
@@ -350,17 +373,22 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       launchStyle: '图文风格', launchStyleGlass: '悬浮毛玻璃', launchStyleDock: '半透融合', launchStyleSplit: '图文分割',
       launchHeaderStyle: '问候样式', launchHeaderPoster: '左上无框海报', launchHeaderPosterBottom: '左下无框海报', launchHeaderPosterTopRight: '右上无框海报', launchHeaderPosterBottomRight: '右下无框海报', launchHeaderPill: '左下短胶囊', launchHeaderPillBottomRight: '右下短胶囊', launchHeaderPillTopLeft: '左上短胶囊', launchHeaderPillTopRight: '右上短胶囊', launchHeaderInfoTop: '信息区顶栏',
       launchImageEdge: '边缘样式', launchEdgeCrisp: '锐利微线', launchEdgeFrame: '装裱画框',
-      launchPanelWidth: '卡片宽度', launchWidthNarrow: '窄', launchWidthWide: '宽', launchPanelHeight: '卡片高度', launchHeightAuto: '低', launchHeightTall: '高', launchInfoWidth: '信息栏宽度', launchImageSmall: '小', launchImageLarge: '大', launchFocusY: '图片位置', launchFocusTop: '顶部', launchFocusBottom: '底部',
+      launchPanelWidth: '卡片宽度', launchWidthNarrow: '窄', launchWidthWide: '宽', launchPanelHeight: '卡片高度', launchHeightAuto: '低', launchHeightTall: '高', launchInfoWidth: '信息栏宽度', launchInfoTransparency: '信息框透明度', launchImageSmall: '小', launchImageLarge: '大', launchFocusY: '图片位置', launchFocusTop: '顶部', launchFocusBottom: '底部',
       launchCropTitle: '调整壁纸构图', launchCropHint: '拖拽平移，滚轮或滑块缩放', launchCropZoom: '缩放', launchCropReset: '重置', launchCropCancel: '取消', launchCropSave: '确定',
       launchGreeting: '问候语', launchGreetingHint: '问候语：留空则显示「下午好」等。用 | 分隔多条，每天轮换；可用 {时段} {星期} {日期}。',
       launchShowQuota: '额度', launchShowUsage: '用量', launchShowHeatmap: '活跃度', launchShowModels: '模型占比',
       launchModelsStyle: '占比样式', launchModelsVertical: '竖条连线', launchModelsHorizontal: '横条紧凑',
+      bgWallpaperSection: '背景壁纸', bgWallpaperEnabled: '自定义窗口壁纸',
+      bgWallpaper: '壁纸图库', bgWallpaperPick: '添加图片 / 动图…', bgWallpaperCrop: '调整构图',
+      bgWallpaperPreset: '范围预设', bgWallpaperPresetInner: '仅内框', bgWallpaperPresetOuter: '仅外框', bgWallpaperPresetAll: '全局',
+      bgInnerOpacity: '内框透明', bgOuterOpacity: '外框透明', bgBlur: '背景模糊',
+      bgWallpaperHint: '支持静态图与 GIF / 动态 WebP / APNG（最大 8 MB）；可独立调节内框与外框透明度（0–100%）。',
       lpFiveHours: '5h', lpWeekly: '本周', lpResetsIn: '{t} 后重置', lpToday: '今日', lpWeek: '本周', lpCache: '缓存', lpWeeks: '近 {n} 周', lpActive: '活跃 {d} 天',
       lpPaceAhead: '比匀速参考多剩 {n}%', lpModels: '模型占比', lpPeriodWeek: '周', lpPeriodMonth: '月', lpPeriodAll: '全部', lpOtherModels: '其他', lpNoUsage: '暂无记录', lpPaceBehind: '比匀速参考少剩 {n}%',
       fontFamily: '字体', themeColor: '主题色', fontSourceHan: '思源黑体 / Noto', fontGoogleSans: 'Google Sans', fontSystem: '系统默认', fontCustom: '自定义', fontPresets: '预设', customFont: '自定义中英文字体', customLatinFont: '英文 / 数字', customCjkFont: '中文', customLatinFontPlaceholder: '留空跟随默认，如 Inter, Google Sans', customCjkFontPlaceholder: '留空默认 Noto Sans SC / 思源黑体',
       otherFeaturesSection: '其他功能', customBubbleColor: '气泡颜色跟随主题色', customBubbleColorHint: '开启后对话气泡与 AI 回复竖线自动使用全局主题色；悬停消息右下角圆点仍可单独调整某一条。', bubbleColorNone: '跟随主题', bubblePreviewUser: '帮我看看这个报错怎么修？', bubblePreviewAgent: '正在排查堆栈信息与相关代码…',
       panelLayout: '面板高度', naturalLayout: '自然高度', matchedLayout: '对齐高度',
-      panelAnimation: '面板渐显动画', animNone: '无', animSlow: '慢', animFast: '快', panelShadow: '面板阴影', shadowNone: '无', shadowSubtle: '轻', shadowRich: '深', hoverModelMenu: '悬停展开模型菜单',
+      panelAnimation: '面板渐显动画', animNone: '无', animSlow: '慢', animFast: '快', panelShadow: '面板阴影', shadowNone: '无', shadowSubtle: '轻', shadowRich: '深', panelTransparency: '面板透明度', panelBgColor: '面板底色', panelBgLight: '日间', panelBgDark: '夜间', panelBgReset: '恢复默认', hoverModelMenu: '悬停展开模型菜单',
       density: '面板间距', compact: '紧凑', standard: '标准', spacious: '舒展',
       quotaIndicator: '额度图形', cacheIndicator: '缓存图形', cacheIndicatorIcon: '图标', ring: '圆环', bar: '进度条',
       labelCase: '面板大小写', lowercase: '全小写', titlecase: '首字母大写',
@@ -411,6 +439,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       showDesktopPet: 'Windows 桌面',
       desktopPetTip: '在桌面顯示可拖曳的桌寵，用於查看會話狀態或開啟新對話。',
       notifyUpdates: '更新提醒', notifyUpdatesHelp: '自動查詢 GitHub 並在側欄提示新版本；關閉後不再於背景檢查。',
+      versionCapsule: '更新膠囊', versionCapsuleHelp: '在輸入框底部顯示更新提醒。關閉「更新提醒」時一起隱藏，重新開啟後恢復原來的選擇；不影響其他膠囊。',
       versionCheck: '檢查更新', versionChecking: '檢查中…', versionUpToDate: '已是最新版本',
       versionAvailable: '發現新版本', versionChanges: '更新內容', versionRelease: '版本說明', versionDismiss: '暫不更新', versionClose: '關閉提示',
       versionUpdate: '更新', versionUpdating: '更新中…', versionUpdated: '更新完成，正在重新載入…',
@@ -443,6 +472,11 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       sidebarStats: '統計', sidebarSettings: '設定', sidebarFx: '模型', sidebarNavigation: 'Sidebar 頁面',
       settingsLanguage: '設定語言', modelEffortPicker: '最佳化模型膠囊', nativeModelCapsule: '退回原生模型膠囊', nativeModelCapsuleTip: '退回後本頁所有功能均暫時失效', hideModelTags: '隱藏模型標籤', hideDefaultEffort: '隱藏預設強度', customizeModelList: '自訂模型清單', modelPickerEmpty: '請啟用底欄膠囊並開啟已有對話，以列出該對話可用的模型。', modelPickerUnconfirmed: '尚未確認切換，請查看原生選單。', highlightActiveModel: '突出目前模型', childRequestModel: '最近一次請求使用的模型',
       hideUnavailableQuota: '隱藏不存在的配額',
+      showGeminiResets: '顯示 Gemini 重設動態',
+      showGeminiResetsSource: '顯示來源連結',
+      showGeminiResetsTip: '視窗作用中時自動查詢 gemini-resets.com。點擊固定額度面板後可開啟原文。',
+      exportQuotaJson: '匯出配額 JSON 供外部工具使用',
+      exportQuotaJsonTip: '啟用時重用既有快取，之後隨正常額度更新匯出至 ~/.gemini/config/agy-capsule/quota-export.json。Antigravity 未啟用時資料可能過期；關閉本功能時請同時關閉外部 HUD 的資料源。',
       showCacheHitInFooter: '快取命中率', cacheHitDecimal: '保留一位小數', cacheMissSuffix: ' ({n} 未命中)', compactionPrefix: '{n} 壓·', avgSpeedLabel: '全對話平均', showAvgTps: '全對話均值', showCompactionCount: '顯示壓縮輪數', showConversationUsage: '全對話累計', avgSpeedTip: '本對話所有已測請求的加權平均生成速度（± 標準差）。', convUsageLabel: '全對話累計', convUsageRequests: '{n} 次', usageUncached: '非快取輸入', usageCacheRead: '快取輸入', usageOutput: '輸出',
       cacheHitRate: '快取命中率',
       showCacheWarnings: '快取過期提醒',
@@ -464,7 +498,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       detail_auth_error: '本次請求未通過驗證或權限檢查，請檢查登入狀態和帳號權限。',
       detail_service_unavailable: '模型服務暫不可用，可稍後重試或切換其他模型。',
       detail_unknown: '本次模型請求失敗，但回報的資訊不足以識別已知原因。',
-      showSpeed: '生成速度', showRequestMetrics: '最近請求', showUsageCapsule: '顯示該膠囊', showUsageCapsuleTip: '決定輸入框中是否顯示用量膠囊，不影響側欄的常駐顯示。', usageCapsule: '今日用量', showUsageActivity: '依日期統計', showModelUsage: '依模型統計', showUsageCost: '等效 API 價格', usageTooltipDelay: '懸浮提示延遲', usageTooltipDelayTip: '開啟後滑鼠懸停在用量圖表上需等待 1 秒才彈出提示卡片；預設關閉（立即顯示）。',
+      showSpeed: '生成速度', showRequestMetrics: '最近請求', showUsageCapsule: '顯示該膠囊', showUsageCapsuleTip: '決定輸入框中是否顯示用量膠囊，不影響側欄的常駐顯示。', usageCapsule: '今日用量', showUsageActivity: '依日期統計', showModelUsage: '依模型統計', showUsageCost: '等效 API 價格', showQuotaHistory: '方案額度歷史', showQuotaHistoryTip: '在活躍使用時於本機記錄官方訂閱方案額度變化，並在統計頁顯示 5 小時 / 每週長條圖。不計入第三方 API 與按量計費。關閉後停止採集與計算，但保留已儲存的歷史檔案。', usageTooltipDelay: '懸浮提示延遲', usageTooltipDelayTip: '開啟後滑鼠懸停在用量圖表上需等待 1 秒才彈出提示卡片；預設關閉（立即顯示）。',
       speedAnimation: '動效',
       saveFailed: '儲存失敗，請重試。',
       panelAuthFailed: '此面板未獲授權，無法顯示統計。請關閉側欄，再從 Antigravity 中重新開啟 agy-capsule。（S1）',
@@ -492,7 +526,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       outputTip: "最近一次請求輸出",
       ttftTip: "首字等待耗時 – 單次請求總耗時（已包含首字等待）。",
       totalTimeTip: "請求總耗時（首字等待 + 串流輸出，不含工具執行）。",
-      appearanceSection: '全域外觀', featuresSection: '功能', sessionCapsuleSection: '會話膠囊', quotaCapsuleSection: '額度膠囊', alertCapsuleSection: '提醒膠囊', chatWindowSection: '聊天視窗', usageSection: '用量膠囊',
+      appearanceSection: '全域外觀', featuresSection: '功能', sessionCapsuleSection: '會話', quotaCapsuleSection: '額度', alertCapsuleSection: '提醒', chatWindowSection: '聊天視窗', usageSection: '用量',
+      surfaceCapsule: '膠囊', surfaceSidebar: '側欄', surfaceCapsuleTip: '在輸入框底部顯示膠囊', surfaceSidebarTip: '在側邊欄中顯示',
+      sidebarEmptyTitle: '目前未開啟任何側邊欄模組', sidebarEmptyAction: '前往設定',
       fxSliderSection: '思考強度滑條', fxOrchestratorSection: 'Orchestrator 膠囊', fxPreviewSection: '即時預覽',
       effortMotion: '動畫速度', motionFast: '快速', motionFull: '慢速',
       effortTicks: '刻度點', ticksHighlight: '亮白顯示', ticksDim: '全部同色', ticksHidden: '隱藏',
@@ -524,6 +560,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       turnSectionTip: '從最近一條使用者訊息到結束，依整輪累計請求數、耗時、寫入與思考。',
       usageSectionTip: '僅在開啟且開啟統計頁時讀取目前產品目錄的本機對話檔案，結果不落碟、不上傳。合計包含快取讀取（與額度消耗無直接換算），不含已刪除對話，不等於帳單。',
       inputPetSection: '桌寵【實驗性，後續補入AI娘】', inputPet: '輸入框右上角', inputPetTip: '一隻像素小貓站在輸入框右上角，跟著對話變化：閒置、工作中、完成、出錯，閒置 10 分鐘後睡著。點它會跳一下。', inputPetKind: '形象', inputPetKindSprite: '像素貓', inputPetKindCustom: '我的圖片', inputPetSize: '大小', inputPetCustomHint: '每個狀態一張圖，沒設的狀態用「閒置」的圖。GIF、APNG、WebP 動圖會直接播放。',
+      sshSection: 'SSH 遠端', sshBridgeEnabled: '自動 SSH 除錯埠轉發', sshBridgeTip: '在本機背景自動透過 SSH 反向轉發本機除錯埠，讓遠端 Linux 上的外掛直接顯示底欄膠囊。目標主機留空時自動偵測 Antigravity 的 SSH 連線。', sshBridgeTargets: 'SSH 目標主機（可選）', sshBridgeTargetsHint: '留空自動偵測，或填 ~/.ssh/config 別名（逗號分隔）', sshBridgeRestart: '重啟轉發', sshBridgeRestarting: '正在重啟...', sshBridgeStatusRemote: '目前為遠端主機（由本機 Antigravity 託管轉發）', sshBridgeStatusDisabled: '已關閉', sshBridgeStatusWaitingCdp: '等待本機 --remote-debugging-port', sshBridgeStatusIdle: '未偵測到活躍的 Antigravity SSH 連線', sshBridgeStatusRunning: '轉發中', sshBridgeStatusReconnecting: '重連中',
       petState_idle: '閒置', petState_running: '工作中', petState_done: '完成', petState_failed: '出錯', petState_sleeping: '睡著',
       pet_idle: '在這兒陪你', pet_running: '正在努力…', pet_done: '完成啦！', pet_failed: '出錯了…', pet_sleeping: '睡著了 zzz',
       launchSection: '啟動面板', launchPanel: '新對話頁顯示啟動面板', launchPanelTip: '在新對話頁輸入框上方顯示一張卡片：問候、額度、用量和活躍度。用量與活躍度讀取的本機對話檔案與「用量統計」相同，只在面板開啟時讀取。',
@@ -533,17 +570,22 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       launchStyle: '圖文風格', launchStyleGlass: '懸浮毛玻璃', launchStyleDock: '半透融合', launchStyleSplit: '圖文分割',
       launchHeaderStyle: '問候樣式', launchHeaderPoster: '左上無框海報', launchHeaderPosterBottom: '左下無框海報', launchHeaderPosterTopRight: '右上無框海報', launchHeaderPosterBottomRight: '右下無框海報', launchHeaderPill: '左下短膠囊', launchHeaderPillBottomRight: '右下短膠囊', launchHeaderPillTopLeft: '左上短膠囊', launchHeaderPillTopRight: '右上短膠囊', launchHeaderInfoTop: '資訊區頂欄',
       launchImageEdge: '邊緣樣式', launchEdgeCrisp: '銳利微線', launchEdgeFrame: '裝裱畫框',
-      launchPanelWidth: '卡片寬度', launchWidthNarrow: '窄', launchWidthWide: '寬', launchPanelHeight: '卡片高度', launchHeightAuto: '低', launchHeightTall: '高', launchInfoWidth: '資訊欄寬度', launchImageSmall: '小', launchImageLarge: '大', launchFocusY: '圖片位置', launchFocusTop: '頂部', launchFocusBottom: '底部',
+      launchPanelWidth: '卡片寬度', launchWidthNarrow: '窄', launchWidthWide: '寬', launchPanelHeight: '卡片高度', launchHeightAuto: '低', launchHeightTall: '高', launchInfoWidth: '資訊欄寬度', launchInfoTransparency: '資訊框透明度', launchImageSmall: '小', launchImageLarge: '大', launchFocusY: '圖片位置', launchFocusTop: '頂部', launchFocusBottom: '底部',
       launchCropTitle: '調整桌布構圖', launchCropHint: '拖曳平移，滾輪或滑桿縮放', launchCropZoom: '縮放', launchCropReset: '重設', launchCropCancel: '取消', launchCropSave: '確定',
       launchGreeting: '問候語', launchGreetingHint: '問候語：留空則顯示「下午好」等。用 | 分隔多條，每天輪換；可用 {時段} {星期} {日期}。',
       launchShowQuota: '額度', launchShowUsage: '用量', launchShowHeatmap: '活躍度', launchShowModels: '模型佔比',
       launchModelsStyle: '佔比樣式', launchModelsVertical: '豎條連線', launchModelsHorizontal: '橫條緊湊',
+      bgWallpaperSection: '背景桌布', bgWallpaperEnabled: '自訂視窗桌布',
+      bgWallpaper: '桌布圖庫', bgWallpaperPick: '新增圖片 / 動圖…', bgWallpaperCrop: '調整構圖',
+      bgWallpaperPreset: '範圍預設', bgWallpaperPresetInner: '僅內框', bgWallpaperPresetOuter: '僅外框', bgWallpaperPresetAll: '全域',
+      bgInnerOpacity: '內框透明', bgOuterOpacity: '外框透明', bgBlur: '背景模糊',
+      bgWallpaperHint: '支援靜態圖與 GIF / 動態 WebP / APNG（最大 8 MB）；可獨立調整內框與外框透明度（0–100%）。',
       lpFiveHours: '5h', lpWeekly: '本週', lpResetsIn: '{t} 後重設', lpToday: '今日', lpWeek: '本週', lpCache: '快取', lpWeeks: '近 {n} 週', lpActive: '活躍 {d} 天',
       lpPaceAhead: '比勻速參考多剩 {n}%', lpModels: '模型佔比', lpPeriodWeek: '週', lpPeriodMonth: '月', lpPeriodAll: '全部', lpOtherModels: '其他', lpNoUsage: '暫無紀錄', lpPaceBehind: '比勻速參考少剩 {n}%',
       fontFamily: '字體', themeColor: '主題色', fontSourceHan: '思源黑體 / Noto', fontGoogleSans: 'Google Sans', fontSystem: '系統預設', fontCustom: '自訂', fontPresets: '預設', customFont: '自訂中英文字體', customLatinFont: '英文 / 數字', customCjkFont: '中文', customLatinFontPlaceholder: '留空跟隨預設，如 Inter, Google Sans', customCjkFontPlaceholder: '留空預設 Noto Sans SC / 思源黑體',
       otherFeaturesSection: '其他功能', customBubbleColor: '氣泡顏色跟隨主題色', customBubbleColorHint: '開啟後對話氣泡與 AI 回覆豎線自動使用全域主題色；懸停訊息右下角圓點仍可單獨調整某一條。', bubbleColorNone: '跟隨主題', bubblePreviewUser: '幫我看看這個報錯怎麼修？', bubblePreviewAgent: '正在排查堆疊資訊與相關程式碼…',
       panelLayout: '面板高度', naturalLayout: '自然高度', matchedLayout: '對齊高度',
-      panelAnimation: '面板漸顯動畫', animNone: '無', animSlow: '慢', animFast: '快', panelShadow: '面板陰影', shadowNone: '無', shadowSubtle: '輕', shadowRich: '深', hoverModelMenu: '懸停展開模型選單',
+      panelAnimation: '面板漸顯動畫', animNone: '無', animSlow: '慢', animFast: '快', panelShadow: '面板陰影', shadowNone: '無', shadowSubtle: '輕', shadowRich: '深', panelTransparency: '面板透明度', panelBgColor: '面板底色', panelBgLight: '日間', panelBgDark: '夜間', panelBgReset: '恢復預設', hoverModelMenu: '懸停展開模型選單',
       density: '面板間距', compact: '緊湊', standard: '標準', spacious: '舒展',
       quotaIndicator: '額度圖形', cacheIndicator: '快取圖形', cacheIndicatorIcon: '圖示', ring: '圓環', bar: '進度條',
       labelCase: '面板大小寫', lowercase: '全小寫', titlecase: '首字母大寫',
@@ -874,17 +916,18 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     for (const node of root.querySelectorAll('[data-request-error]')) {
       node.textContent = view[node.dataset.requestError];
     }
+    const capsuleVisible = view.visible && prefs.showAlertCapsule !== false;
     const group = root.querySelector('[data-el="grpError"]');
     if (group) {
-      group.hidden = !view.visible;
-      group.dataset.alertMode = view.mode;
+      group.hidden = !capsuleVisible;
+      group.dataset.alertMode = capsuleVisible ? view.mode : 'none';
       const prefix = view.mode === 'queue' ? t.queueHeading : t.requestFailure;
       const pill = group.querySelector('.dk-pill');
       pill.setAttribute('aria-label', `${prefix}: ${view.label}`);
       if (view.mode === 'queue') pill.removeAttribute('title');
       else pill.title = [view.heading || view.label, view.detail, view.diagnostic].filter(Boolean).join('\n');
     }
-    return view;
+    return group ? { ...view, visible: capsuleVisible } : view;
   }
   function generationText(g = {}, t = dictionaries.en) {
     const seconds = n => n !== null && n !== undefined && Number.isFinite(n) ? n.toFixed(1) + 's' : '—';
@@ -1002,6 +1045,70 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     }
     return FONT_STACKS[prefs.fontFamily] || FONT_STACKS.sourceHan;
   }
+  function detectDarkTheme(root) {
+    try {
+      const doc = root?.ownerDocument || (typeof document !== 'undefined' ? document : null);
+      const html = doc?.documentElement;
+      if (html?.classList?.contains('dark')) return true;
+      if (html?.classList?.contains('light')) return false;
+      if (typeof getComputedStyle === 'function') {
+        const probe = doc?.body || html;
+        const bg = probe ? getComputedStyle(probe).backgroundColor : '';
+        const m = bg && bg.match(/[\d.]+/g);
+        if (m && m.length >= 3 && (m.length < 4 || Number(m[3]) >= 0.5)) {
+          return (0.2126 * Number(m[0]) + 0.7152 * Number(m[1]) + 0.0722 * Number(m[2])) / 255 < 0.5;
+        }
+      }
+      if (typeof matchMedia === 'function') return matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {}
+    return false;
+  }
+  function panelSurface(prefs = {}, isDark, root) {
+    const rawTr = prefs.panelTransparency;
+    const transparency = rawTr !== '' && rawTr !== null && rawTr !== undefined && Number.isFinite(Number(rawTr))
+      ? Math.max(0, Math.min(100, Math.round(Number(rawTr)))) : 0;
+    const opacity = 100 - transparency;
+    const dark = typeof isDark === 'boolean' ? isDark : detectDarkTheme(root);
+    const rawHex = dark ? prefs.panelBgDark : prefs.panelBgLight;
+    const hex = typeof rawHex === 'string' && /^#[0-9a-f]{6}$/i.test(rawHex.trim()) ? rawHex.trim().toLowerCase() : '';
+    const alphaNum = opacity / 100;
+    const alpha = alphaNum.toFixed(2);
+    const menuAlpha = (Math.max(85, opacity) / 100).toFixed(2);
+    let bg = '', bgSolid = '', bgMenu = '', contrast = '', menuContrast = '', fg = '';
+    if (!hex) {
+      bg = opacity === 100 ? '' : (opacity === 0 ? 'transparent' : 'color-mix(in srgb, var(--card, rgb(19, 19, 23)) ' + opacity + '%, transparent)');
+      bgMenu = opacity === 100 ? '' : 'color-mix(in srgb, var(--card, rgb(19, 19, 23)) ' + Math.max(85, opacity) + '%, transparent)';
+    } else {
+      const n = parseInt(hex.slice(1), 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      bgSolid = hex;
+      bg = opacity === 100 ? hex : (opacity === 0 ? 'transparent' : 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')');
+      bgMenu = opacity === 100 ? hex : 'rgba(' + r + ', ' + g + ', ' + b + ', ' + menuAlpha + ')';
+      const baseRgb = dark ? [26, 27, 30] : [255, 255, 255];
+      const compR = r * alphaNum + baseRgb[0] * (1 - alphaNum);
+      const compG = g * alphaNum + baseRgb[1] * (1 - alphaNum);
+      const compB = b * alphaNum + baseRgb[2] * (1 - alphaNum);
+      const compLum = (0.2126 * compR + 0.7152 * compG + 0.0722 * compB) / 255;
+      if (opacity > 0) {
+        const compDark = compLum < 0.5;
+        if (opacity >= 35 && compDark !== dark) {
+          contrast = compDark ? 'dark' : 'light';
+          fg = compDark ? '#ebebeb' : '#18181b';
+        } else if (opacity >= 65) {
+          contrast = compDark ? 'dark' : 'light';
+          fg = compDark ? '#ebebeb' : '#18181b';
+        }
+      }
+      const menuAlphaNum = Math.max(85, opacity) / 100;
+      const menuLum = (0.2126 * (r * menuAlphaNum + baseRgb[0] * (1 - menuAlphaNum))
+        + 0.7152 * (g * menuAlphaNum + baseRgb[1] * (1 - menuAlphaNum))
+        + 0.0722 * (b * menuAlphaNum + baseRgb[2] * (1 - menuAlphaNum))) / 255;
+      const menuDark = menuLum < 0.5;
+      if (menuDark !== dark) menuContrast = menuDark ? 'dark' : 'light';
+    }
+    const blur = opacity === 0 ? 'none' : (opacity < 100 ? 'blur(14px) saturate(135%)' : '');
+    return { transparency, opacity, dark, hex, bg, bgSolid, bgMenu, blur, contrast, menuContrast, fg };
+  }
   function appearance(prefs = {}) {
     return { fontFamily: ['sourceHan', 'googleSans', 'system', 'custom'].includes(prefs.fontFamily) ? prefs.fontFamily : 'sourceHan', panelLayout: prefs.panelLayout || 'natural', density: prefs.density || 'compact', panelAnimation: ['none', 'slow', 'fast'].includes(prefs.panelAnimation) ? prefs.panelAnimation : 'fast', panelShadow: ['none', 'subtle', 'rich'].includes(prefs.panelShadow) ? prefs.panelShadow : 'rich', quotaIndicator: prefs.quotaIndicator || 'ring', cacheIndicator: ['ring', 'bar'].includes(prefs.cacheIndicator) ? prefs.cacheIndicator : 'icon', labelCase: prefs.labelCase || 'lowercase', resetFormat: prefs.resetFormat === 'localized' ? 'localized' : 'compact', contextLayout: prefs.contextLayout === 'rows' ? 'rows' : 'columns', turnLayout: prefs.turnLayout === 'rows' ? 'rows' : 'columns', contextMarker: prefs.contextMarker === 'dot' ? 'dot' : 'square', turnMarker: prefs.turnMarker === 'dot' ? 'dot' : 'square', showContextBreakdown: String(prefs.showContextBreakdown !== false), columnLabel: String(prefs.columnLabel !== false), columnValue: String(prefs.columnValue !== false), columnPercent: String(prefs.columnPercent === true) };
   }
@@ -1032,6 +1139,15 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     }
     const visual = appearance(prefs);
     for (const [key, value] of Object.entries(visual)) root.dataset[key] = value;
+    const surface = panelSurface(prefs, undefined, root);
+    for (const [prop, val] of [['--agy-panel-bg', surface.bg], ['--agy-panel-bg-solid', surface.bgSolid], ['--agy-panel-bg-menu', surface.bgMenu], ['--agy-panel-blur', surface.blur], ['--agy-panel-fg', surface.fg]]) {
+      if (val) root.style.setProperty(prop, val);
+      else root.style.removeProperty(prop);
+    }
+    if (surface.contrast) root.dataset.panelContrast = surface.contrast;
+    else delete root.dataset.panelContrast;
+    if (surface.menuContrast) root.dataset.menuContrast = surface.menuContrast;
+    else delete root.dataset.menuContrast;
     root.style.setProperty('--agy-font-family', resolveFontStack(prefs));
     const fieldOrder = String(prefs.columnOrder || 'label,value,percent').split(',');
     for (const field of ['label', 'value', 'percent']) root.style.setProperty('--agy-order-' + field, String(Math.max(0, fieldOrder.indexOf(field))));
@@ -1090,7 +1206,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     return { visible, active, pending, disabled, buttonText, compactButtonText, statusText, titleText };
   }
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return { version: 111, dictionaries, locale, systemLocale, apply, appearance, resolveFontStack, formatReset, escapeHtml, formatTokens, cacheThresholds, contextThresholds, compactionPrefix, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, conversationUsageMarkup, renderConversationUsage, ...turnMethods };
+  return { version: 113, dictionaries, locale, systemLocale, apply, appearance, panelSurface, resolveFontStack, formatReset, escapeHtml, formatTokens, cacheThresholds, contextThresholds, compactionPrefix, makeCacheRingSvg, cacheTooltip, cacheView, keepWarmView, contextBreakdown, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, quotaColor, makeRingSvg, formatGroupTitle, formatBucketLabel, activeGroupColor, quotaView, quotaStaleNote, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, conversationUsageMarkup, renderConversationUsage, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 111) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyCapsulePresentation?.version !== 113) globalThis.__agyCapsulePresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

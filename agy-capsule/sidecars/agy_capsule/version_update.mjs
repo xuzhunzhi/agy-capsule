@@ -29,17 +29,35 @@ async function info(path) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
+async function resolveExisting(path) {
+  try { return await realpath(path); }
+  catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new UpdateError('notInstalled');
+    throw error;
+  }
+}
+
 async function installedRoot(sidecarDirectory, pluginsDirectory) {
   const root = resolve(sidecarDirectory, '../..');
-  if (relative(root, join(pluginsDirectory, 'agy-capsule')) || relative(sidecarDirectory, join(root, SIDECAR_PATH))) {
+  if (relative(sidecarDirectory, join(root, SIDECAR_PATH))) {
     throw new UpdateError('notInstalled');
   }
-  for (const path of [root, join(root, 'sidecars'), sidecarDirectory]) {
+  // Resolve symlinks on both paths so a symlinked home or plugins directory
+  // (e.g. a Windows profile symlink where ESM import.meta.url resolves to
+  // another drive) still matches, while symlinked plugin directories stay rejected.
+  const expectedRoot = join(await resolveExisting(pluginsDirectory), 'agy-capsule');
+  const canonical = await resolveExisting(root);
+  if (relative(canonical, expectedRoot)) {
+    throw new UpdateError('notInstalled');
+  }
+  for (const path of new Set([
+    root, join(root, 'sidecars'), sidecarDirectory,
+    expectedRoot, join(expectedRoot, 'sidecars'), join(expectedRoot, SIDECAR_PATH),
+  ])) {
     if (!(await info(path))?.isDirectory()) throw new UpdateError('notInstalled');
   }
   // Even a configured plugin directory cannot point back into a Git checkout
   // or use the sibling preferences directory as the install target.
-  const canonical = await realpath(root);
   const config = await realpath(join(homedir(), '.gemini', 'config')).catch(() => null);
   if (config && !relative(canonical, join(config, 'agy-capsule'))) throw new UpdateError('notInstalled');
   for (let path = canonical;; path = dirname(path)) {
@@ -57,6 +75,31 @@ async function diskManifest(root, path) {
     if (error instanceof SyntaxError || error.code === 'ENOENT') throw new UpdateError('notInstalled');
     throw new InstallError(error, path);
   }
+}
+
+function preserveInstalledLauncher(sidecar, installedSidecar) {
+  const { command, args, env } = installedSidecar || {};
+  if (typeof command !== 'string') return false;
+  const isWin = win32.isAbsolute(command) && win32.parse(command).root.length > 1;
+  const isPosix = !isWin && posix.isAbsolute(command) && !command.startsWith('//') && !command.includes('\\');
+  if (!isWin && !isPosix) return false;
+
+  const base = (isWin ? win32 : posix).basename(command);
+  const isCustomNode = isWin ? base.toLowerCase() === 'node.exe' : base === 'node';
+  if (isCustomNode) {
+    sidecar.command = command;
+    return true;
+  }
+  const isElectron = isWin
+    ? base.toLowerCase() === 'antigravity.exe'
+    : ['antigravity', 'electron'].includes(base.toLowerCase());
+  if (isElectron && env?.ELECTRON_RUN_AS_NODE === '1' && typeof args?.[0] === 'string' && args[0].startsWith('--import=file:')) {
+    sidecar.command = command;
+    sidecar.args = [args[0], ...sidecar.args];
+    sidecar.env = { ...sidecar.env, ELECTRON_RUN_AS_NODE: '1' };
+    return true;
+  }
+  return false;
 }
 
 function prepareRelease(files, version, installedSidecar) {
@@ -77,22 +120,11 @@ function prepareRelease(files, version, installedSidecar) {
       if (!files.get(posix.normalize(posix.join(posix.dirname(path), target)))?.length) throw new UpdateError('incomplete');
     }
   }
-  // Keep the installed Windows launcher when it uses an explicit Node path
-  // or the installer's direct Electron bootstrap.
-  const { command, args, env } = installedSidecar || {};
-  if (typeof command !== 'string' || !win32.isAbsolute(command)) return;
-  const executable = win32.basename(command).toLowerCase();
-  if (executable === 'node.exe' && win32.parse(command).root.length > 1) {
-    sidecar.command = command;
-  } else if (executable === 'antigravity.exe'
-      && env?.ELECTRON_RUN_AS_NODE === '1' && typeof args?.[0] === 'string' && args[0].startsWith('--import=file:')) {
-    sidecar.command = command;
-    sidecar.args = [args[0], ...sidecar.args];
-    sidecar.env = { ...sidecar.env, ELECTRON_RUN_AS_NODE: '1' };
-  } else {
-    return;
+  // Keep the installed launcher when it uses an explicit Node path
+  // or a direct Electron bootstrap.
+  if (preserveInstalledLauncher(sidecar, installedSidecar)) {
+    files.set(sidecarManifest, Buffer.from(JSON.stringify(sidecar, null, 2) + '\n'));
   }
-  files.set(sidecarManifest, Buffer.from(JSON.stringify(sidecar, null, 2) + '\n'));
 }
 
 async function replaceRuntime(root, stage, backup, currentVersion, move) {

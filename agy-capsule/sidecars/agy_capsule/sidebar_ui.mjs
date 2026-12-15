@@ -1,12 +1,13 @@
 import { DEFAULT_SETTINGS } from './settings.mjs';
 import { createPresentation, getPresentationScript } from './ui.mjs';
 import { createUsagePresentation } from './usage_ui.mjs';
+import { createQuotaHistoryPresentation, QUOTA_HISTORY_CSS } from './quota_history_ui.mjs';
 import { EFFORT_BAR_CSS, EFFORT_TRACK_MARKUP } from './effort_bar.mjs';
 import { createMotionThemes } from './motion_themes.mjs';
 import { createVersionPanel } from './version_ui.mjs';
 import { BUBBLE_COLOR_PRESETS } from './bubble_colors.mjs';
 
-export const PANEL_VERSION = 177;
+export const PANEL_VERSION = 189;
 const presentation = createPresentation();
 
 const PV_SVG = {
@@ -66,7 +67,17 @@ const PV_CARD_PREVIEW = {
   showUsageActivity: `<div class="pv-usage-heat">${[0, 1, 0, 2, 3, 1, 0, 4, 2, 1, 3, 0, 1, 2, 4, 3, 1, 2].map(level => `<i class="usage-cell" data-level="${level}"></i>`).join('')}</div>`,
   showModelUsage: `<div class="pv-usage-bars">${[[5, 3], [8, 2], [4, 6], [9, 5], [6, 2], [10, 7], [7, 4], [3, 2]].map(([lower, upper]) => `<span><i style="height:${upper}px;background:#e86a24"></i><i style="height:${lower}px;background:#388bfd"></i></span>`).join('')}</div>`,
   showUsageCost: `<div class="pv-usage-cost"><span class="pv-pill">142M · ≈\$28.40</span></div>`,
+  showQuotaHistory: `<div class="pv-qh-bars">${[16, 12, 8, 2, 0, 16, 14, 10].map((h, i) => `${i === 5 ? '<span class="pv-qh-reset"></span>' : ''}<span class="pv-qh-col">${h === 0 ? '<i class="pv-qh-gap"></i>' : `<i style="height:${h}px"></i>`}</span>`).join('')}</div>`,
 };
+
+const renderScopeHeader = (scope, titleKey, capsuleKey, sidebarKey) => `
+    <div class="settings-scope settings-scope-has-toggles" data-settings-scope="${scope}">
+      <span class="settings-scope-label" data-i18n="${titleKey}"></span>
+      <span class="scope-toggles">
+        <button type="button" class="scope-toggle" data-surface-toggle="${capsuleKey}" data-surface-scope="${scope}" data-surface-kind="capsule" data-active="${DEFAULT_SETTINGS[capsuleKey]}" aria-pressed="${DEFAULT_SETTINGS[capsuleKey]}"><span data-i18n="surfaceCapsule"></span></button>
+        <button type="button" class="scope-toggle" data-surface-toggle="${sidebarKey}" data-surface-scope="${scope}" data-surface-kind="sidebar" data-active="${DEFAULT_SETTINGS[sidebarKey]}" aria-pressed="${DEFAULT_SETTINGS[sidebarKey]}"><span data-i18n="surfaceSidebar"></span></button>
+      </span>
+    </div>`;
 
 const renderCheckCard = ({ id, helpId = id, key, tip = '', checked = false, preview = PV_CARD_PREVIEW[key] || '' }) => `
   <div class="setting-card${tip ? ' metric-setting' : ''}" data-setting-card="${key}" data-checked="${checked}">
@@ -136,7 +147,22 @@ const PV_CONTEXT_ITEMS = [['turn0', '#d4940a', '14.6K', '3%'], ['read', '#388bfd
 const PV_TURN_ITEMS = [['elapsed', 'turnLabel', '42s'], ['requests', 'turnReqsLabel', '2'], ['thinking', 'turnThinking', '640'], ['write', 'turnWrite', '1.4K']];
 
 export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEASES_URL = '', versionRoute: VERSION_ROUTE = '/api/version',
-  updateRoute: UPDATE_ROUTE = '/api/update', diagnosticSystem = '', ide = null, desktopPet = false, updatesDisabled = false }) {
+  updateRoute: UPDATE_ROUTE = '/api/update', diagnosticSystem = '', ide = null, desktopPet = false, updatesDisabled = false,
+  composer = {}, routes = {}, quotaExporter = null }) {
+  // Optional cards follow the same handlers the host actually registers. Don't
+  // infer availability from the product name, transient connection or saved prefs.
+  const hasComposer = name => typeof composer[name] === 'function';
+  const hasRoute = path => typeof routes[path] === 'function';
+  const chat = hasComposer('sideChatEnabled');
+  const timeline = hasComposer('readTimeline');
+  const bubbleColors = hasComposer('readBubbleColors') && hasComposer('readDefaultBubbleColor');
+  const launch = hasComposer('readLaunchPanel') && hasRoute('/api/launch-wallpaper');
+  const wallpaper = hasComposer('readBgWallpaper') && hasRoute('/api/bg-wallpaper');
+  const inputPet = hasComposer('readInputPet') && hasRoute('/api/pet-image');
+  const quotaHistory = hasRoute('/api/quota-history');
+  const ideMaintenance = ['check', 'install', 'repair', 'data-directory', 'updates']
+    .filter(action => hasRoute('/api/ide/' + (action === 'updates' ? 'check' : action)))
+    .map(action => `<button type="button" data-ide-action="${action}"${action === 'updates' ? ' aria-pressed="false"' : ''}></button>`).join('');
   return `<!DOCTYPE html>
 <html translate="no">
 <head>
@@ -189,9 +215,51 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       align-items: start;
       min-width: 0;
     }
-    .divider:has(+ #quota-root:empty) {
+    .divider:has(+ #quota-root:empty),
+    .divider:has(+ #quota-root[hidden]),
+    .stats-context[hidden] + .divider {
       display: none;
     }
+    .sidebar-alert {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: var(--agy-section-gap, 6px);
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, #e5534b 36%, var(--border, rgba(142, 142, 147, 0.28)));
+      background: color-mix(in srgb, #e5534b 10%, var(--background, #141414));
+      color: var(--foreground, #ebebeb);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .sidebar-alert[hidden] { display: none; }
+    .sidebar-alert[data-alert-mode="queue"] {
+      border-color: color-mix(in srgb, #d4940a 40%, var(--border, rgba(142, 142, 147, 0.28)));
+      background: color-mix(in srgb, #d4940a 10%, var(--background, #141414));
+    }
+    .sidebar-alert-ico { width: 15px; height: 15px; flex: none; margin-top: 1px; color: #f47067; }
+    .sidebar-alert[data-alert-mode="queue"] .sidebar-alert-ico { color: #e3b341; }
+    .sidebar-alert[data-alert-mode="error"] [data-alert-icon="queue"],
+    .sidebar-alert[data-alert-mode="queue"] [data-alert-icon="error"] { display: none; }
+    .sidebar-alert-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .sidebar-alert-title { font-weight: 600; color: #f47067; }
+    .sidebar-alert[data-alert-mode="queue"] .sidebar-alert-title { color: #e3b341; }
+    .sidebar-alert-detail { color: var(--foreground, #ebebeb); opacity: .9; word-break: break-word; }
+    .sidebar-alert-diag { font-size: 11px; color: var(--muted-foreground, #8e8e93); word-break: break-word; }
+    .sidebar-alert-diag:empty { display: none; }
+    .sidebar-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 28px 12px;
+      text-align: center;
+      color: var(--muted-foreground, #8e8e93);
+      font-size: 12.5px;
+    }
+    .sidebar-empty[hidden] { display: none; }
     .cache-bar {
       display: flex;
       justify-content: space-between;
@@ -507,17 +575,17 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .version-panel { max-width: 1120px; margin: 0 auto 10px; font-size: 12.5px; color: var(--foreground, #ebebeb); container: version / inline-size; --version-link: color-mix(in srgb, #2b7fff 48%, var(--foreground, #ebebeb)); }
     .sidebar-nav:has(.sidebar-tabs:is([data-view="stats"], [data-view="fx"])) + .version-panel .version-line { display: none; }
     .sidebar-nav:has(.sidebar-tabs:is([data-view="stats"], [data-view="fx"])) + .version-panel:not(:has(#version-notice:not([hidden]))) { display: none; }
-    .version-line { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+    .version-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
     #version-number { color: var(--muted-foreground, #a2a2a9); font-variant-numeric: tabular-nums; }
-    .version-controls { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+    .version-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; }
     .version-controls > .pv-swatch { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground, #a2a2a9); white-space: nowrap; font-size: 12px; font-weight: 400; line-height: 1; transition: background .12s ease, color .12s ease, opacity .12s ease, transform .08s ease; }
     .version-controls > .pv-swatch:hover:not(:disabled) { background: var(--secondary, #303034); color: var(--foreground, #ebebeb); }
     .version-controls > .pv-swatch:active:not(:disabled) { transform: scale(.97); }
     .version-disabled-note { font-size: 11.5px; color: var(--muted-foreground, #a2a2a9); padding: 2px 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--border, #555) 70%, transparent); background: color-mix(in srgb, var(--foreground, #ebebeb) 4%, transparent); white-space: nowrap; }
     .version-panel[data-updates-disabled="true"] .version-controls > button { display: none; }
-    #version-notify[data-active="false"] { opacity: .65; }
-    #version-notify::after { content: "✓"; font-size: 12px; font-weight: 600; line-height: 1; }
-    #version-notify[data-active="false"]::after { content: "×"; font-size: 14px; font-weight: 500; }
+    #version-notify[data-active="false"], #version-capsule[data-active="false"] { opacity: .65; }
+    #version-notify::after, #version-capsule::after { content: "✓"; font-size: 12px; font-weight: 600; line-height: 1; }
+    #version-notify[data-active="false"]::after, #version-capsule[data-active="false"]::after { content: "×"; font-size: 14px; font-weight: 500; }
     .version-panel button:disabled { opacity: .55; cursor: default; }
     .version-panel :is(button, a):focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
     .version-feedback { margin: 0; line-height: 1.5; }
@@ -580,13 +648,24 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .nowrap { white-space: nowrap; }
     .settings-scope { display: flex; align-items: center; gap: 7px; margin-top: 12px; padding: 6px 0 4px; font-size: 13px; font-weight: 600; color: var(--foreground, #ebebeb); letter-spacing: .01em; }
     .settings-scope::before { content: ''; width: 3px; height: 13px; border-radius: 2px; background: var(--agy-theme-accent, #3b82f6); flex: none; }
-    #sidebar-settings > .settings-scope[data-settings-scope] { cursor: pointer; user-select: none; padding: 6px 6px 5px 4px; border-radius: 5px; transition: background .12s ease; }
-    #sidebar-settings > .settings-scope[data-settings-scope]:hover { background: color-mix(in srgb, var(--foreground, #ebebeb) 5%, transparent); }
+    #sidebar-settings > .settings-scope[data-settings-scope] { cursor: pointer; user-select: none; margin-top: 7px; padding: 5px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 1.3; background: color-mix(in srgb, var(--foreground, #ebebeb) 5.5%, var(--background, #141414)); border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.26)) 60%, transparent); transition: background .12s ease, border-color .12s ease; }
+    #sidebar-settings > .settings-scope[data-settings-scope]::before { display: none; }
+    #sidebar-settings > .settings-scope[data-settings-scope]:hover { background: color-mix(in srgb, var(--foreground, #ebebeb) 8.5%, var(--background, #141414)); border-color: color-mix(in srgb, var(--border, rgba(142,142,147,.42)) 85%, transparent); }
     #sidebar-settings > .settings-scope[data-settings-scope]:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
-    #sidebar-settings > .settings-scope[data-settings-scope]::after { content: ''; width: 5px; height: 5px; margin-left: auto; margin-right: 4px; flex: none; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: .55; transform: translateY(-1px) rotate(45deg); transition: transform .16s ease, opacity .14s ease; }
+    #sidebar-settings > .settings-scope[data-settings-scope]::after { content: ''; width: 5px; height: 5px; margin-left: auto; margin-right: 2px; flex: none; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: .55; transform: translateY(-1px) rotate(45deg); transition: transform .16s ease, opacity .14s ease; }
     #sidebar-settings > .settings-scope[data-settings-scope]:hover::after { opacity: .9; }
     #sidebar-settings > .settings-scope[data-settings-scope][data-collapsed="true"]::after { transform: translateY(0) rotate(-45deg); }
     #sidebar-settings > [data-scope-hidden="true"] { display: none !important; }
+    .settings-scope-has-toggles { gap: 10px; }
+    .settings-scope-has-toggles > .settings-scope-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .settings-scope-has-toggles > .scope-toggles { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+    .scope-toggle { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #a2a2a9); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .12s ease, color .12s ease, opacity .12s ease; }
+    .scope-toggle:hover { background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); color: var(--foreground, #ebebeb); opacity: 1; }
+    .scope-toggle:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
+    .scope-toggle[data-active="true"] { color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent); }
+    .scope-toggle[data-active="true"]::after { content: "✓"; font-size: 11px; font-weight: 600; color: var(--agy-theme-accent, #3b82f6); }
+    .scope-toggle[data-active="false"] { opacity: .42; }
+    [data-surface-dim="true"] { opacity: .45; }
     @media(prefers-reduced-motion:reduce) { #sidebar-settings > .settings-scope[data-settings-scope]::after { transition: none; } }
     .settings-scope.metric-setting { position: relative; }
     .settings-scope.metric-setting > .setting-head:focus-visible { outline: 2px solid #388bfd; outline-offset: 2px; border-radius: 4px; }
@@ -629,7 +708,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .setting-sub-check input[type="checkbox"]:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
     .setting-sub-check > span { white-space: nowrap; }
     .setting-help-dot { flex-shrink: 0; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1px solid var(--border, rgba(142,142,147,.4)); background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 10.5px; line-height: 13px; text-align: center; cursor: help; }
-    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--card, #222225); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 12px #0003; visibility: hidden; pointer-events: none; }
+    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--agy-panel-bg, var(--card, #222225)); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 12px #0003; backdrop-filter: var(--agy-panel-blur, none); visibility: hidden; pointer-events: none; }
     .metric-setting:not([data-help-dismissed]) .setting-head:hover ~ .metric-help,
     .metric-setting:not([data-help-dismissed]):focus-within .metric-help { visibility: visible; }
     .setting-preview { padding: 2px 0 1px; background: transparent; border: 0; font-size: 11.5px; line-height: 1.25; color: var(--muted-foreground, #8e8e93); font-variant-numeric: tabular-nums; overflow: hidden; }
@@ -871,10 +950,10 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .usage-foot > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .usage-legend { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; }
     .usage-nav { display: flex; align-items: center; gap: 4px; min-height: 20px; font-size: 11.5px; color: var(--muted-foreground, #8e8e93); }
-    .usage-nav button[data-usage-shift] { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
-    .usage-nav button[data-usage-shift]:hover:enabled { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
-    .usage-nav button[data-usage-shift]:disabled { opacity: .35; cursor: default; }
-    .usage-nav button[data-usage-shift]:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
+    .usage-nav button[data-usage-shift], .usage-nav button[data-qh-shift] { flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+    .usage-nav button[data-usage-shift]:hover:enabled, .usage-nav button[data-qh-shift]:hover:enabled { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
+    .usage-nav button[data-usage-shift]:disabled, .usage-nav button[data-qh-shift]:disabled { opacity: .35; cursor: default; }
+    .usage-nav button[data-usage-shift]:focus-visible, .usage-nav button[data-qh-shift]:focus-visible { outline: 2px solid var(--agy-theme-accent, #3b82f6); outline-offset: 1px; }
     .usage-range { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 5px; font-size: 11.5px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button.usage-range { gap: 3px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; transition: background .1s ease, color .1s ease; }
     button.usage-range:hover, button.usage-range[aria-expanded="true"] { color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); }
@@ -882,7 +961,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .usage-range-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .usage-range-caret { flex: none; font-size: 9px; opacity: .7; transition: transform .14s ease; }
     .usage-range[aria-expanded="true"] .usage-range-caret { transform: rotate(180deg); }
-    .usage-calendar { position: fixed; top: 0; left: 0; z-index: 65; box-sizing: border-box; width: 224px; max-width: calc(100vw - 16px); padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: color-mix(in srgb, var(--card, #222225) 97%, var(--background, #141414)); color: var(--foreground, #ebebeb); box-shadow: 0 8px 24px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; font-variant-numeric: tabular-nums; backdrop-filter: blur(8px); }
+    .usage-calendar { position: fixed; top: 0; left: 0; z-index: 65; box-sizing: border-box; width: 224px; max-width: calc(100vw - 16px); padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: var(--agy-panel-bg, color-mix(in srgb, var(--card, #222225) 97%, var(--background, #141414))); color: var(--foreground, #ebebeb); box-shadow: 0 8px 24px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; font-variant-numeric: tabular-nums; backdrop-filter: var(--agy-panel-blur, blur(8px)); -webkit-backdrop-filter: var(--agy-panel-blur, blur(8px)); }
     .usage-calendar[hidden] { display: none; }
     .usage-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
     .usage-cal-title { font-weight: 600; font-size: 12px; color: var(--foreground, #ebebeb); }
@@ -931,7 +1010,9 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .usage-bar[data-usage-tip] { border-radius: 3px 3px 0 0; transition: background .1s ease; }
     .usage-bar[data-usage-tip]:hover, .usage-bar[data-usage-tip][data-tip-active] { background: color-mix(in srgb, var(--foreground, #ebebeb) 7%, transparent); }
     .usage-bar[data-usage-tip]:hover .usage-bar-stack, .usage-bar[data-usage-tip][data-tip-active] .usage-bar-stack { filter: brightness(1.12); }
-    .usage-tooltip { position: fixed; top: 0; left: 0; z-index: 60; pointer-events: none; box-sizing: border-box; width: max-content; max-width: min(296px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: color-mix(in srgb, var(--card, #222225) 96%, var(--background, #141414)); color: var(--foreground, #ebebeb); box-shadow: 0 6px 20px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; backdrop-filter: blur(8px); }
+    .usage-tooltip { position: fixed; top: 0; left: 0; z-index: 60; pointer-events: none; box-sizing: border-box; width: max-content; max-width: min(296px, calc(100vw - 16px)); padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.32)) 90%, transparent); background: var(--agy-panel-bg, color-mix(in srgb, var(--card, #222225) 96%, var(--background, #141414))); color: var(--foreground, #ebebeb); box-shadow: 0 6px 20px rgba(0, 0, 0, .38), 0 1px 3px rgba(0, 0, 0, .22); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; backdrop-filter: var(--agy-panel-blur, blur(8px)); -webkit-backdrop-filter: var(--agy-panel-blur, blur(8px)); }
+    body[data-panel-contrast="dark"] :is(.usage-calendar, .usage-tooltip, .metric-help) { --background: #141414; --card: #222225; --popover: #141414; --foreground: #ebebeb; --muted-foreground: #a1a1aa; --border: rgba(255, 255, 255, 0.14); }
+    body[data-panel-contrast="light"] :is(.usage-calendar, .usage-tooltip, .metric-help) { --background: #ffffff; --card: #f4f4f5; --popover: #ffffff; --foreground: #18181b; --muted-foreground: #71717a; --border: rgba(20, 24, 32, 0.12); }
     .usage-tooltip.is-plain { padding: 6px 8px; border-radius: 7px; font-size: 11px; line-height: 1.4; box-shadow: 0 4px 14px rgba(0, 0, 0, .28), 0 1px 2px rgba(0, 0, 0, .18); }
     .usage-tooltip[hidden] { display: none; }
     .usage-tip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -946,6 +1027,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .usage-tip-v { flex: none; font-weight: 500; color: color-mix(in srgb, var(--foreground, #ebebeb) 92%, transparent); white-space: nowrap; }
     .usage-tip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); font-size: 10.5px; color: var(--muted-foreground, #8e8e93); overflow-wrap: anywhere; }
     .usage-tip-prose { color: color-mix(in srgb, var(--foreground, #ebebeb) 90%, transparent); overflow-wrap: anywhere; }
+    ${QUOTA_HISTORY_CSS}
     @container stats (width < 420px) {
       .usage-block:not([hidden]) ~ .usage-block:not([hidden]) { padding-top: calc(var(--agy-section-gap, 6px) + 2px); border-top: 1px solid var(--border, rgba(142, 142, 147, 0.24)); }
     }
@@ -1067,13 +1149,18 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .pv-model-empty { font-size: 11.5px; color: var(--muted-foreground, #8e8e93); padding: 2px 2px 0; }
     .pv-usage-cap-strip { display: inline-flex; align-items: center; gap: 4px; }
     .pv-pill-usage { transition: opacity .18s ease; }
-    [data-setting-card="showUsageCapsule"][data-checked="false"] .pv-pill-usage { opacity: .35; }
     .pv-usage-heat { display: flex; gap: 2px; transition: opacity .18s ease; }
     .pv-usage-bars { display: flex; align-items: flex-end; gap: 3px; height: 18px; transition: opacity .18s ease; }
     .pv-usage-bars > span { display: flex; flex-direction: column; width: 6px; border-radius: 1.5px 1.5px 0 0; overflow: hidden; }
     .pv-usage-bars i { display: block; }
     [data-setting-card="showUsageActivity"][data-checked="false"] .pv-usage-heat,
-    [data-setting-card="showModelUsage"][data-checked="false"] .pv-usage-bars { opacity: .4; }
+    [data-setting-card="showModelUsage"][data-checked="false"] .pv-usage-bars,
+    [data-setting-card="showQuotaHistory"][data-checked="false"] .pv-qh-bars { opacity: .4; }
+    .pv-qh-bars { display: flex; align-items: flex-end; gap: 2px; height: 18px; transition: opacity .18s ease; }
+    .pv-qh-col { display: flex; align-items: flex-end; width: 4px; height: 100%; }
+    .pv-qh-col > i { display: block; width: 100%; border-radius: 1.5px 1.5px 0 0; background: var(--agy-theme-accent, #3b82f6); }
+    .pv-qh-col > i.pv-qh-gap { height: 100%; border-radius: 1px; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground, #8e8e93) 22%, transparent) 0 1.5px, transparent 1.5px 3.5px); }
+    .pv-qh-reset { width: 0; height: 18px; border-left: 1px dashed color-mix(in srgb, var(--muted-foreground, #8e8e93) 75%, transparent); }
     ${EFFORT_BAR_CSS}
     .pv-effort-bar { flex: 1 1 76px; min-width: 68px; max-width: 132px; display: flex; align-items: center; }
     .pv-effort-bar .ces-inline { width: 100%; padding-top: 0; }
@@ -1153,6 +1240,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .pv-launch-card { display: flex; flex-direction: column; gap: 9px; }
     .pv-launch-card[hidden] { display: none; }
     .pv-launch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .pv-launch-row.metric-setting { position: relative; }
     .pv-launch-col { display: flex; flex-direction: column; gap: 5px; }
     .pv-launch-row[hidden] { display: none; }
     .pv-launch-subrow { padding-left: 12px; margin-left: 4px; border-left: 2px solid var(--border, #444); }
@@ -1166,7 +1254,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .pv-launch-note { font-size: 11.5px; line-height: 1.45; color: var(--muted-foreground, #8e8e93); }
     .pv-launch-note[data-error="true"] { color: #ef4444; }
     .pv-launch-row > .pv-launch-note { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pv-launch-mods { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+    .pv-launch-mods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
     /* One grid for every slider: label and end labels share their columns, so each slider stays on one compact row with aligned tracks. */
     .pv-launch-sliders { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px 6px; }
     .pv-launch-srow { display: contents; }
@@ -1195,6 +1283,33 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .pv-wp-tile { position: relative; aspect-ratio: 16 / 10; border-radius: 6px; border: 1px solid var(--border, #444); background: var(--card, #222225); overflow: hidden; cursor: pointer; padding: 0; color: var(--foreground, #ebebeb); display: flex; align-items: center; justify-content: center; font: inherit; font-size: 11px; }
     .pv-wp-tile.active { border-color: var(--agy-theme-accent, #3b82f6); box-shadow: 0 0 0 1.5px var(--agy-theme-accent, #3b82f6); }
     .pv-wp-tile.is-none { border-style: dashed; color: var(--muted-foreground, #8e8e93); }
+    .pv-bg-presets { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+    .pv-bg-preset[data-active="true"] { background: var(--agy-theme-accent, #3b82f6); border-color: var(--agy-theme-accent, #3b82f6); color: #fff; }
+    .pv-bg-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted-foreground, #8e8e93); }
+    .pv-panel-bg-opts { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+    .pv-bg-pair { display: inline-flex; align-items: center; gap: 2px; }
+    .pv-bg-color-pick { position: relative; min-width: 0; padding: 2px 8px; gap: 5px; }
+    .pv-bg-pair[data-custom="true"] .pv-bg-color-pick,
+    .pv-bg-color-pick[aria-expanded="true"] { border-color: var(--agy-theme-accent, #3b82f6); color: var(--foreground, #ebebeb); background: color-mix(in srgb, var(--agy-theme-accent, #3b82f6) 14%, var(--card, #222225)); font-weight: 500; }
+    .pv-bg-color-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid color-mix(in srgb, var(--foreground, #ebebeb) 28%, transparent); background: var(--pv-bg-dot, conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ef4444)); }
+    .pv-bg-pop { margin-top: 8px; padding: 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.28)) 85%, transparent); background: color-mix(in srgb, var(--foreground, #ebebeb) 4%, var(--background, #141414)); display: flex; flex-direction: column; gap: 8px; }
+    .pv-bg-pop[hidden] { display: none; }
+    .pv-bg-pop-head { display: flex; align-items: center; gap: 6px; }
+    .pv-bg-pop-title { font-size: 11.5px; font-weight: 500; color: var(--foreground, #ebebeb); }
+    .pv-bg-hex { width: 72px; margin-left: auto; padding: 2px 6px; font: inherit; font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--foreground, #ebebeb); background: var(--card, #222225); border: 1px solid var(--border, #444); border-radius: 5px; user-select: text; }
+    .pv-bg-hex:focus { outline: 2px solid #388bfd; outline-offset: 0; border-color: transparent; }
+    .pv-bg-sv { position: relative; width: 100%; height: 100px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.28)) 85%, transparent); cursor: crosshair; touch-action: none; user-select: none; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--pv-bg-hue, 220), 100%, 50%)); }
+    .pv-bg-sv-thumb { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.45); transform: translate(-50%, -50%); pointer-events: none; }
+    .pv-bg-hue { width: 100%; height: 10px; margin: 0; border-radius: 99px; appearance: none; -webkit-appearance: none; background: linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%); outline: none; cursor: pointer; }
+    .pv-bg-hue::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 1.5px solid rgba(0,0,0,.45); cursor: pointer; }
+    .pv-bg-rgb { display: grid; grid-template-columns: 12px minmax(0, 1fr) 26px; align-items: center; gap: 4px 6px; font-size: 11px; color: var(--muted-foreground, #8e8e93); font-variant-numeric: tabular-nums; }
+    .pv-bg-rgb input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--agy-theme-accent, #3b82f6); }
+    .pv-bg-rgb-val { text-align: right; }
+    .pv-bg-reset { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+    .pv-bg-reset[hidden] { display: none; }
+    .pv-bg-reset:hover { color: var(--foreground, #ebebeb); background: var(--secondary, #303034); }
+    .pv-opacity-ctrl { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-width: 120px; max-width: 58%; flex: 0 1 175px; }
+    .pv-opacity-ctrl input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--agy-theme-accent, #3b82f6); }
     .pv-wp-tile.is-html { background: linear-gradient(135deg, #27223a 0%, #1b2a42 100%); color: #eef2ff; flex-direction: column; gap: 2px; padding: 4px; }
     .pv-wp-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
     .pv-wp-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; opacity: 0.85; }
@@ -1206,6 +1321,9 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     .pv-launch-end { font-size: 11px; color: var(--muted-foreground, #8e8e93); white-space: nowrap; }
     .pv-launch-lo { text-align: right; }
     .pv-launch-mods .setting-check { flex: 0 0 auto; }
+    .pv-launch-mod-inline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .pv-launch-mod-inline select { font: inherit; font-size: 11.5px; color: var(--foreground, #ebebeb); background: var(--card, #222225); border: 1px solid var(--border, #444); border-radius: 5px; padding: 2px 6px; transition: opacity .15s ease; }
+    .pv-launch-mod-inline select:disabled { opacity: .42; cursor: not-allowed; }
     .pv-bubble-left .setting-check { flex: 0 1 auto; }
     .pv-bubble-strip { display: inline-flex; align-items: stretch; flex: none; height: 18px; border-radius: 5px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.38)) 85%, transparent); transition: opacity .15s ease; }
     .pv-bubble-card[data-checked="false"] .pv-bubble-strip { opacity: .45; }
@@ -1253,6 +1371,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       <div class="version-controls">
         ${updatesDisabled ? '<span class="version-disabled-note" id="version-disabled-note"></span>' : ''}
         <button type="button" class="pv-swatch" id="version-notify" aria-pressed="${DEFAULT_SETTINGS.notifyUpdates}" data-active="${DEFAULT_SETTINGS.notifyUpdates}" data-toggle-setting="notifyUpdates"></button>
+        ${!ide ? `<button type="button" class="pv-swatch" id="version-capsule" aria-pressed="${DEFAULT_SETTINGS.showUpdateCapsule}" data-active="${DEFAULT_SETTINGS.showUpdateCapsule}" data-toggle-setting="showUpdateCapsule"></button>` : ''}
         <button type="button" class="pv-swatch" id="version-check" aria-describedby="version-status"></button>
       </div>
     </div>
@@ -1304,8 +1423,17 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     <div id="health-code"></div>
   </aside>
   <div class="panel sidebar-view" id="sidebar-stats" role="tabpanel" aria-labelledby="sidebar-tab-stats" tabindex="0">
+    <div class="sidebar-alert" id="sidebar-alert" data-alert-mode="none" role="status" hidden>
+      <svg class="sidebar-alert-ico" data-alert-icon="error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+      <svg class="sidebar-alert-ico" data-alert-icon="queue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+      <div class="sidebar-alert-body">
+        <div class="sidebar-alert-title" id="sidebar-alert-heading"></div>
+        <div class="sidebar-alert-detail" id="sidebar-alert-detail"></div>
+        <div class="sidebar-alert-diag" id="sidebar-alert-diag"></div>
+      </div>
+    </div>
     <div class="stats-layout">
-      <section class="stats-context">
+      <section class="stats-context" id="stats-context">
         <div class="cache-bar" id="row-cached">
           <div class="cache-left"><span data-i18n="cache">Cache</span><span class="cache-pct" id="val-cache-hit">0%</span><span class="dot" id="dot-cached" style="display:inline-flex;align-items:center;justify-content:center;background:transparent"></span></div>
           <span class="cache-meter" id="cache-meter" hidden><span id="cache-meter-fill"></span></span>
@@ -1363,14 +1491,19 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       <section class="stats-usage" id="usage-root" hidden>
         <div class="usage-block" id="usage-activity" hidden></div>
         <div class="usage-block" id="usage-models" hidden></div>
+        <div class="usage-block" id="usage-quota-history" hidden></div>
       </section>
       <div class="usage-calendar" id="usage-calendar" role="dialog" aria-modal="false" hidden></div>
+    </div>
+    <div class="sidebar-empty" id="sidebar-empty" hidden>
+      <div data-i18n="sidebarEmptyTitle"></div>
+      <button type="button" class="pv-swatch" id="sidebar-empty-action" data-i18n="sidebarEmptyAction"></button>
     </div>
   </div>
   <div class="usage-tooltip" id="usage-tooltip" role="tooltip" hidden></div>
 
   <section class="settings sidebar-view" id="sidebar-settings" role="tabpanel" aria-labelledby="sidebar-tab-settings" tabindex="0" hidden>
-    ${ide ? '<div class="ide-tools" id="ide-maintenance"><button type="button" data-ide-action="check"></button><button type="button" data-ide-action="install"></button><button type="button" data-ide-action="repair"></button><button type="button" data-ide-action="data-directory"></button><button type="button" data-ide-action="updates" aria-pressed="false"></button></div>' : ''}
+    ${ide ? `<div class="ide-tools" id="ide-maintenance">${ideMaintenance}</div>` : ''}
     ${renderCheckCard({ id: 'setting-notify-cdp-restart', helpId: 'notify-cdp-restart', key: 'notifyCdpRestart', tip: 'cdpRestartPreview', checked: DEFAULT_SETTINGS.notifyCdpRestart })}
     ${renderPickCard('settingsLanguage', [
       ['en', '', 'EN'],
@@ -1453,8 +1586,53 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       ['slow', 'animSlow', '<span data-i18n="animSlow"></span>'],
       ['fast', 'animFast', '<span data-i18n="animFast"></span>'],
     ])}
+    <div class="setting-card" data-setting-card="panelBgColor">
+      <div class="setting-head">
+        <span class="setting-label" data-i18n="panelBgColor"></span>
+        <div class="pv-panel-bg-opts">
+          <span class="pv-bg-pair" id="setting-panel-bg-light-wrap" data-custom="false">
+            <button type="button" class="pv-swatch pv-bg-color-pick" id="setting-panel-bg-light" data-input-setting="panelBgLight" aria-haspopup="dialog" aria-expanded="false" aria-controls="pv-bg-pop">
+              <span class="pv-bg-color-dot" aria-hidden="true"></span>
+              <span data-i18n="panelBgLight"></span>
+            </button>
+            <button type="button" class="pv-bg-reset" id="setting-panel-bg-light-reset" hidden>×</button>
+          </span>
+          <span class="pv-bg-pair" id="setting-panel-bg-dark-wrap" data-custom="false">
+            <button type="button" class="pv-swatch pv-bg-color-pick" id="setting-panel-bg-dark" data-input-setting="panelBgDark" aria-haspopup="dialog" aria-expanded="false" aria-controls="pv-bg-pop">
+              <span class="pv-bg-color-dot" aria-hidden="true"></span>
+              <span data-i18n="panelBgDark"></span>
+            </button>
+            <button type="button" class="pv-bg-reset" id="setting-panel-bg-dark-reset" hidden>×</button>
+          </span>
+        </div>
+      </div>
+      <div class="pv-bg-pop" id="pv-bg-pop" hidden>
+        <div class="pv-bg-pop-head">
+          <span class="pv-bg-color-dot" id="pv-bg-preview-dot" aria-hidden="true"></span>
+          <span class="pv-bg-pop-title" id="pv-bg-pop-title"></span>
+          <input id="pv-bg-hex" class="pv-bg-hex" type="text" maxlength="7" spellcheck="false" autocomplete="off" value="#ffffff" />
+          <button type="button" id="setting-panel-bg-apply" class="pv-swatch pv-font-apply" aria-label="Apply">${PV_SVG.check}</button>
+        </div>
+        <div class="pv-bg-sv" id="pv-bg-sv"><span class="pv-bg-sv-thumb" id="pv-bg-sv-thumb"></span></div>
+        <input class="pv-bg-hue" id="pv-bg-hue" type="range" min="0" max="360" step="1" value="220" aria-label="Hue" />
+        <div class="pv-bg-rgb">
+          <span>R</span><input id="pv-bg-r" type="range" min="0" max="255" step="1" value="255" aria-label="R" /><span class="pv-bg-rgb-val" id="pv-bg-r-val">255</span>
+          <span>G</span><input id="pv-bg-g" type="range" min="0" max="255" step="1" value="255" aria-label="G" /><span class="pv-bg-rgb-val" id="pv-bg-g-val">255</span>
+          <span>B</span><input id="pv-bg-b" type="range" min="0" max="255" step="1" value="255" aria-label="B" /><span class="pv-bg-rgb-val" id="pv-bg-b-val">255</span>
+        </div>
+      </div>
+    </div>
+    <div class="setting-card" data-setting-card="panelTransparency">
+      <div class="setting-head">
+        <span class="setting-label" data-i18n="panelTransparency"></span>
+        <div class="pv-opacity-ctrl">
+          <input id="setting-panel-transparency" name="panelTransparency" type="range" min="0" max="100" step="1" value="${DEFAULT_SETTINGS.panelTransparency}" />
+          <span class="pv-bg-val" id="panel-transparency-val">${DEFAULT_SETTINGS.panelTransparency}%</span>
+        </div>
+      </div>
+    </div>
 
-    <div class="settings-scope" data-settings-scope="session" data-i18n="sessionCapsuleSection"></div>
+    ${renderScopeHeader('session', 'sessionCapsuleSection', 'showSessionCapsule', 'showSessionSidebar')}
     ${renderPickCard('cacheIndicator', [
       ['icon', 'cacheIndicatorIcon', PV_SVG.check],
       ['ring', 'ring', PV_SVG.ring],
@@ -1638,7 +1816,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     </div>
     ${renderCheckCard({ id: 'setting-show-conversation-usage', key: 'showConversationUsage', checked: DEFAULT_SETTINGS.showConversationUsage })}
 
-    <div class="settings-scope" data-settings-scope="quota" data-i18n="quotaCapsuleSection"></div>
+    ${renderScopeHeader('quota', 'quotaCapsuleSection', 'showQuotaCapsule', 'showQuotaSidebar')}
     ${renderPickCard('quotaIndicator', [
       ['ring', 'ring', PV_SVG.ring],
       ['bar', 'bar', '<span class="pv-ico-bar"><i></i></span>'],
@@ -1649,15 +1827,34 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     ])}
     ${renderCheckCard({ id: 'setting-hide-unavailable-quota', key: 'hideUnavailableQuota', checked: DEFAULT_SETTINGS.hideUnavailableQuota })}
     ${renderCheckCard({ id: 'setting-highlight-active-model', key: 'highlightActiveModel', checked: false })}
+    ${!ide ? `<div class="setting-card metric-setting" data-setting-card="showGeminiResets" data-checked="${DEFAULT_SETTINGS.showGeminiResets}">
+      <div class="setting-head setting-pair-head">
+        <div class="setting-pair-item">
+          <label class="setting-check">
+            <input id="setting-gemini-resets" name="showGeminiResets" type="checkbox" aria-describedby="help-setting-gemini-resets" />
+            <span data-i18n="showGeminiResets"></span>
+          </label>
+        </div>
+        <div class="setting-pair-item" data-setting-card="showGeminiResetsSource" data-checked="${DEFAULT_SETTINGS.showGeminiResetsSource}">
+          <label class="setting-sub-check">
+            <input id="setting-gemini-resets-source" name="showGeminiResetsSource" type="checkbox"${DEFAULT_SETTINGS.showGeminiResetsSource ? ' checked' : ''} />
+            <span data-i18n="showGeminiResetsSource"></span>
+          </label>
+        </div>
+        <span class="setting-help-dot" aria-hidden="true">?</span>
+      </div>
+      <div class="metric-help" id="help-setting-gemini-resets" role="tooltip" data-i18n="showGeminiResetsTip"></div>
+    </div>` : ''}
+    ${typeof quotaExporter?.publish === 'function' ? renderCheckCard({ id: 'setting-export-quota-json', key: 'exportQuotaJson', tip: 'exportQuotaJsonTip', checked: DEFAULT_SETTINGS.exportQuotaJson }) : ''}
 
-    <div class="settings-scope" data-settings-scope="usage" data-i18n="usageSection"></div>
-    ${renderCheckCard({ id: 'setting-usage-capsule', helpId: 'usage-capsule', key: 'showUsageCapsule', tip: 'showUsageCapsuleTip', checked: DEFAULT_SETTINGS.showUsageCapsule })}
+    ${renderScopeHeader('usage', 'usageSection', 'showUsageCapsule', 'showUsageSidebar')}
     ${renderCheckCard({ id: 'setting-usage-activity', helpId: 'usage-scope', key: 'showUsageActivity', tip: 'usageSectionTip', checked: DEFAULT_SETTINGS.showUsageActivity })}
     ${renderCheckCard({ id: 'setting-model-usage', key: 'showModelUsage', checked: DEFAULT_SETTINGS.showModelUsage })}
     ${renderCheckCard({ id: 'setting-usage-cost', key: 'showUsageCost', checked: DEFAULT_SETTINGS.showUsageCost })}
+    ${quotaHistory ? renderCheckCard({ id: 'setting-quota-history', helpId: 'quota-history-scope', key: 'showQuotaHistory', tip: 'showQuotaHistoryTip', checked: DEFAULT_SETTINGS.showQuotaHistory }) : ''}
     ${renderCheckCard({ id: 'setting-usage-tooltip-delay', helpId: 'usage-tooltip-delay', key: 'usageTooltipDelay', tip: 'usageTooltipDelayTip', checked: DEFAULT_SETTINGS.usageTooltipDelay })}
 
-    <div class="settings-scope" data-settings-scope="alert" data-i18n="alertCapsuleSection"></div>
+    ${renderScopeHeader('alert', 'alertCapsuleSection', 'showAlertCapsule', 'showAlertSidebar')}
     ${renderCheckCard({ id: 'setting-request-errors', key: 'showRequestErrors', checked: true })}
     <div class="setting-card setting-threshold-card" data-setting-card="showQueueWarnings" data-checked="${DEFAULT_SETTINGS.showQueueWarnings}" data-editing="false">
       <div class="setting-head">
@@ -1679,10 +1876,10 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       </div>
     </div>
 
-    <div class="settings-scope" data-settings-scope="chat" data-i18n="chatWindowSection"></div>
-    ${renderCheckCard({ id: 'setting-side-chat-capsules', helpId: 'side-chat-capsules', key: 'showSideChatCapsules', tip: 'sideChatCapsulesTip', checked: DEFAULT_SETTINGS.showSideChatCapsules })}
-    ${renderCheckCard({ id: 'setting-timeline', helpId: 'timeline', key: 'showTimeline', tip: 'showTimelineTip', checked: DEFAULT_SETTINGS.showTimeline })}
-    <div class="setting-card pv-bubble-card metric-setting" data-setting-card="customBubbleColorEnabled" data-checked="${DEFAULT_SETTINGS.customBubbleColorEnabled}">
+    ${chat || timeline || bubbleColors ? '<div class="settings-scope" data-settings-scope="chat" data-i18n="chatWindowSection"></div>' : ''}
+    ${chat ? renderCheckCard({ id: 'setting-side-chat-capsules', helpId: 'side-chat-capsules', key: 'showSideChatCapsules', tip: 'sideChatCapsulesTip', checked: DEFAULT_SETTINGS.showSideChatCapsules }) : ''}
+    ${timeline ? renderCheckCard({ id: 'setting-timeline', helpId: 'timeline', key: 'showTimeline', tip: 'showTimelineTip', checked: DEFAULT_SETTINGS.showTimeline }) : ''}
+    ${bubbleColors ? `<div class="setting-card pv-bubble-card metric-setting" data-setting-card="customBubbleColorEnabled" data-checked="${DEFAULT_SETTINGS.customBubbleColorEnabled}">
       <div class="setting-head">
         <div class="pv-bubble-left">
           <label class="setting-check">
@@ -1697,9 +1894,9 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         <div class="pv-bubble-msg" data-i18n="bubblePreviewUser"></div>
         <div class="pv-bubble-reply" data-i18n="bubblePreviewAgent"></div>
       </div>
-    </div>
+    </div>` : ''}
 
-    <div class="settings-scope" data-settings-scope="launch" data-i18n="launchSection"></div>
+    ${launch ? `<div class="settings-scope" data-settings-scope="launch" data-i18n="launchSection"></div>
     ${renderCheckCard({ id: 'setting-launch-panel', helpId: 'launch-panel', key: 'launchPanel', tip: 'launchPanelTip', checked: DEFAULT_SETTINGS.launchPanel })}
     <div class="setting-card pv-launch-card" id="setting-launch-options"${DEFAULT_SETTINGS.launchPanel ? '' : ' hidden'}>
       <div class="pv-launch-row" data-setting-card="launchWallpaper">
@@ -1736,6 +1933,9 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         <label class="pv-launch-srow" data-setting-card="launchInfoWidth"><span class="setting-label" data-i18n="launchInfoWidth"></span>
           <span class="pv-launch-end pv-launch-lo" data-i18n="launchWidthNarrow"></span><input name="launchInfoWidth" type="range" min="18" max="76" step="1" /><span class="pv-launch-end" data-i18n="launchWidthWide"></span>
         </label>
+        <label class="pv-launch-srow" data-setting-card="launchInfoTransparency"><span class="setting-label" data-i18n="launchInfoTransparency"></span>
+          <span class="pv-launch-end pv-launch-lo">0%</span><input name="launchInfoTransparency" type="range" min="0" max="100" step="1" /><span class="pv-bg-val" id="launch-info-transparency-val">${DEFAULT_SETTINGS.launchInfoTransparency}%</span>
+        </label>
       </div>
       <div class="pv-crop-backdrop" id="launch-crop-modal" role="dialog" aria-modal="true" hidden>
         <div class="pv-crop-modal">
@@ -1769,16 +1969,50 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         <label class="setting-check" data-setting-card="launchShowQuota"><input name="launchShowQuota" type="checkbox"${DEFAULT_SETTINGS.launchShowQuota ? ' checked' : ''} /><span data-i18n="launchShowQuota"></span></label>
         <label class="setting-check" data-setting-card="launchShowUsage"><input name="launchShowUsage" type="checkbox"${DEFAULT_SETTINGS.launchShowUsage ? ' checked' : ''} /><span data-i18n="launchShowUsage"></span></label>
         <label class="setting-check" data-setting-card="launchShowHeatmap"><input name="launchShowHeatmap" type="checkbox"${DEFAULT_SETTINGS.launchShowHeatmap ? ' checked' : ''} /><span data-i18n="launchShowHeatmap"></span></label>
-        <label class="setting-check" data-setting-card="launchShowModels"><input name="launchShowModels" type="checkbox"${DEFAULT_SETTINGS.launchShowModels ? ' checked' : ''} /><span data-i18n="launchShowModels"></span></label>
+        <span class="pv-launch-mod-inline">
+          <label class="setting-check" data-setting-card="launchShowModels"><input name="launchShowModels" type="checkbox"${DEFAULT_SETTINGS.launchShowModels ? ' checked' : ''} /><span data-i18n="launchShowModels"></span></label>
+          <select name="launchModelsStyle" data-setting-card="launchModelsStyle"><option value="vertical" data-i18n="launchModelsVertical"></option><option value="horizontal" data-i18n="launchModelsHorizontal"></option></select>
+        </span>
       </div>
-      <label class="pv-launch-row pv-launch-subrow" data-setting-card="launchModelsStyle"><span class="setting-label" data-i18n="launchModelsStyle"></span>
-        <select name="launchModelsStyle"><option value="vertical" data-i18n="launchModelsVertical"></option><option value="horizontal" data-i18n="launchModelsHorizontal"></option></select>
-      </label>
-    </div>
+    </div>` : ''}
 
-    <div class="settings-scope" data-settings-scope="pet" data-i18n="inputPetSection"></div>
+    ${wallpaper ? `<div class="settings-scope" data-settings-scope="wallpaper" data-i18n="bgWallpaperSection"></div>
+    ${renderCheckCard({ id: 'setting-bg-wallpaper', key: 'bgWallpaperEnabled', checked: DEFAULT_SETTINGS.bgWallpaperEnabled })}
+    <div class="setting-card pv-launch-card" id="setting-bg-wallpaper-options"${DEFAULT_SETTINGS.bgWallpaperEnabled ? '' : ' hidden'} data-input-setting="bgFocusX">
+      <div class="pv-launch-row metric-setting" data-setting-card="bgWallpaper" data-input-setting="bgFocusY">
+        <span class="setting-head pv-bubble-left"><span class="setting-label" data-i18n="bgWallpaper"></span><span class="setting-help-dot" aria-hidden="true">?</span></span>
+        <span class="pv-launch-note" id="setting-bg-wallpaper-note" role="status" hidden></span>
+        <span class="pv-launch-actions" data-input-setting="bgImageZoom">
+          <label class="pv-launch-btn"><input id="setting-bg-wallpaper-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="help-bg-wallpaper" /><span data-i18n="bgWallpaperPick"></span></label>
+          <button type="button" class="pv-launch-btn" id="setting-bg-wallpaper-crop" hidden><span data-i18n="bgWallpaperCrop"></span></button>
+        </span>
+        <div class="metric-help" id="help-bg-wallpaper" role="tooltip" data-i18n="bgWallpaperHint"></div>
+      </div>
+      <div class="pv-wp-grid" id="bg-wallpaper-grid" hidden></div>
+      <div class="pv-launch-row">
+        <span class="setting-label" data-i18n="bgWallpaperPreset"></span>
+        <div class="pv-bg-presets" role="group">
+          <button type="button" class="pv-launch-btn pv-bg-preset" data-bg-preset="inner" data-i18n="bgWallpaperPresetInner"></button>
+          <button type="button" class="pv-launch-btn pv-bg-preset" data-bg-preset="outer" data-i18n="bgWallpaperPresetOuter"></button>
+          <button type="button" class="pv-launch-btn pv-bg-preset" data-bg-preset="all" data-i18n="bgWallpaperPresetAll"></button>
+        </div>
+      </div>
+      <div class="pv-launch-sliders">
+        <label class="pv-launch-srow" data-setting-card="bgInnerOpacity"><span class="setting-label" data-i18n="bgInnerOpacity"></span>
+          <span class="pv-launch-end pv-launch-lo">0%</span><input name="bgInnerOpacity" type="range" min="0" max="100" step="1" /><span class="pv-bg-val" id="bg-inner-opacity-val">20%</span>
+        </label>
+        <label class="pv-launch-srow" data-setting-card="bgOuterOpacity"><span class="setting-label" data-i18n="bgOuterOpacity"></span>
+          <span class="pv-launch-end pv-launch-lo">0%</span><input name="bgOuterOpacity" type="range" min="0" max="100" step="1" /><span class="pv-bg-val" id="bg-outer-opacity-val">35%</span>
+        </label>
+        <label class="pv-launch-srow" data-setting-card="bgBlur"><span class="setting-label" data-i18n="bgBlur"></span>
+          <span class="pv-launch-end pv-launch-lo">0px</span><input name="bgBlur" type="range" min="0" max="24" step="1" /><span class="pv-bg-val" id="bg-blur-val">0px</span>
+        </label>
+      </div>
+    </div>` : ''}
+
+    ${desktopPet || inputPet ? '<div class="settings-scope" data-settings-scope="pet" data-i18n="inputPetSection"></div>' : ''}
     ${desktopPet ? renderCheckCard({ id: 'setting-desktop-pet', helpId: 'desktop-pet', key: 'showDesktopPet', tip: 'desktopPetTip', checked: DEFAULT_SETTINGS.showDesktopPet }) : ''}
-    ${renderCheckCard({ id: 'setting-input-pet', helpId: 'input-pet', key: 'inputPet', tip: 'inputPetTip', checked: DEFAULT_SETTINGS.inputPet })}
+    ${inputPet ? `${renderCheckCard({ id: 'setting-input-pet', helpId: 'input-pet', key: 'inputPet', tip: 'inputPetTip', checked: DEFAULT_SETTINGS.inputPet })}
     <div class="setting-card pv-launch-card" id="setting-pet-options"${DEFAULT_SETTINGS.inputPet ? '' : ' hidden'}>
       <label class="pv-launch-row" data-setting-card="inputPetKind"><span class="setting-label" data-i18n="inputPetKind"></span>
         <select name="inputPetKind"><option value="sprite" data-i18n="inputPetKindSprite"></option><option value="custom" data-i18n="inputPetKindCustom"></option></select>
@@ -1796,7 +2030,22 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         <div class="pv-launch-row" data-pet-state="sleeping"><span class="setting-label" data-i18n="petState_sleeping"></span><span class="pv-launch-note" role="status" hidden></span><span class="pv-launch-actions"><label class="pv-launch-btn"><input type="file" accept="image/*" data-pet-file="sleeping" /><span data-i18n="launchWallpaperPick"></span></label><button type="button" class="pv-launch-btn" data-pet-remove="sleeping" hidden><span data-i18n="launchWallpaperRemove"></span></button></span></div>
         <div class="pv-launch-note" data-i18n="inputPetCustomHint"></div>
       </div>
-    </div>
+    </div>` : ''}
+
+    ${!ide ? `<div class="settings-scope" data-settings-scope="ssh" data-i18n="sshSection"></div>
+    ${renderCheckCard({ id: 'setting-ssh-bridge', helpId: 'ssh-bridge', key: 'sshBridgeEnabled', tip: 'sshBridgeTip', checked: DEFAULT_SETTINGS.sshBridgeEnabled })}
+    <div class="setting-card pv-launch-card" id="setting-ssh-bridge-options"${DEFAULT_SETTINGS.sshBridgeEnabled ? '' : ' hidden'}>
+      <div class="pv-launch-col" data-setting-card="sshBridgeTargets">
+        <span class="setting-label" data-i18n="sshBridgeTargets"></span>
+        <input class="pv-launch-text" name="sshBridgeTargets" type="text" maxlength="240" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="pv-launch-row">
+        <span class="pv-launch-note" id="setting-ssh-bridge-status" role="status"></span>
+        <span class="pv-launch-actions">
+          <button type="button" class="pv-launch-btn" id="setting-ssh-bridge-restart" data-i18n="sshBridgeRestart"></button>
+        </span>
+      </div>
+    </div>` : ''}
   </section>
 
   <section class="settings settings-fx sidebar-view" id="sidebar-fx" role="tabpanel" aria-labelledby="sidebar-tab-fx" tabindex="0" hidden>
@@ -1935,6 +2184,8 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     ${getPresentationScript()}
     const presentation = globalThis.__agyCapsulePresentation;
     const usageUi = (${createUsagePresentation.toString()})(presentation.formatTokens, presentation.escapeHtml);
+    const quotaHistoryUi = (${createQuotaHistoryPresentation.toString()})(presentation.formatGroupTitle, presentation.escapeHtml);
+    const quotaHistorySupported = ${quotaHistory};
     const motionThemesApi = (${createMotionThemes.toString()})();
     const FX_ICONS = ${JSON.stringify(FX_ICON_SVG)};
     ${renderFieldEditor.toString()}
@@ -1959,7 +2210,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     );
     let savingSettings = false;
     let settingsEpoch = 0;
-    let lastData = null, refreshing = false, refreshFailures = 0;
+    let lastData = null, refreshing = false, refreshFailures = 0, restartingSshBridge = false;
     let conversationId = null, conversationEpoch = 0;
     let sampleCode = '', sampleCount = 0, healthCode = '';
     let usageData = null;
@@ -1970,7 +2221,16 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     let usageAnchor = null;
     let usageCalendarOpen = false;
     let usageCalendarCursor = null;
-    const usageKeys = { activity: '', models: '' };
+    const usageKeys = { activity: '', models: '', quotaHistory: '' };
+    let qhData = null;
+    let qhDueAt = 0;
+    let qhBusy = false;
+    let qhPool = '';
+    let qhWindow = '5h';
+    let qhShift = 0;
+    let qhConfirmClear = false;
+    let qhConfirmTimer = null;
+    let qhClearError = false;
     let usageTipTarget = null;
     let usageTipTimer = null;
     let usageTipPending = null;
@@ -2096,11 +2356,20 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       positionUsageTip(target, tip);
     }
     function usageBlocks() {
-      return { activity: prefs.showUsageActivity === true, models: prefs.showModelUsage === true };
+      const enabled = prefs.showUsageSidebar !== false;
+      return {
+        activity: enabled && prefs.showUsageActivity === true,
+        models: enabled && prefs.showModelUsage === true,
+        quotaHistory: enabled && quotaHistorySupported && prefs.showQuotaHistory === true,
+      };
+    }
+    function usageTokensEnabled() {
+      const shown = usageBlocks();
+      return shown.activity || shown.models;
     }
     function usageEnabled() {
       const shown = usageBlocks();
-      return shown.activity || shown.models;
+      return shown.activity || shown.models || shown.quotaHistory;
     }
     function positionUsageCalendar() {
       const cal = document.getElementById('usage-calendar');
@@ -2176,6 +2445,27 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         hideUsageTip();
         block.innerHTML = name === 'activity' ? usageUi.activityHtml(usageData, views.activity) : usageUi.modelsHtml(usageData, views.models);
       }
+      const qhBlock = document.getElementById('usage-quota-history');
+      if (qhBlock) {
+        if (qhBlock.hidden === shown.quotaHistory) qhBlock.hidden = !shown.quotaHistory;
+        if (shown.quotaHistory) {
+          const qhViewOpts = {
+            pool: qhPool,
+            window: qhWindow,
+            shift: qhShift,
+            language: document.body.dataset.language,
+            confirmClear: qhConfirmClear,
+            clearError: qhClearError,
+            nowSec: qhData?.nowSec || Math.floor(Date.now() / 1000),
+          };
+          const qhKey = JSON.stringify([qhData, qhViewOpts]);
+          if (qhKey !== usageKeys.quotaHistory) {
+            usageKeys.quotaHistory = qhKey;
+            hideUsageTip();
+            qhBlock.innerHTML = quotaHistoryUi.quotaHistoryHtml(qhData, qhViewOpts);
+          }
+        }
+      }
       if (usageCalendarOpen) renderUsageCalendar();
     }
     function isSidebarVisible() {
@@ -2183,7 +2473,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       return !document.hidden && window.innerWidth > 0 && window.innerHeight > 0;
     }
     async function refreshUsage() {
-      if (!isSidebarVisible() || usageBusy || savingSettings || panelLocked || !usageEnabled() || sidebarView !== 'stats' || Date.now() < usageDueAt) return;
+      if (!isSidebarVisible() || usageBusy || savingSettings || panelLocked || !usageTokensEnabled() || sidebarView !== 'stats' || Date.now() < usageDueAt) return;
       usageBusy = true;
       try {
         const urlParams = new URLSearchParams(window.location.search);
@@ -2201,7 +2491,75 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         usageBusy = false;
       }
     }
+    async function refreshQuotaHistory() {
+      if (!isSidebarVisible() || qhBusy || savingSettings || panelLocked || !usageBlocks().quotaHistory || sidebarView !== 'stats' || Date.now() < qhDueAt) return;
+      qhBusy = true;
+      try {
+        const d = await (await postApi('/api/quota-history', {}, AbortSignal.timeout(10000))).json();
+        if (d?.enabled === false) { qhDueAt = 0; return; }
+        if (!Array.isArray(d.pools)) throw new Error('quota history unavailable');
+        qhData = d;
+        qhDueAt = Date.now() + 60000;
+        renderUsage();
+      } catch {
+        qhDueAt = Date.now() + 10000;
+      } finally {
+        qhBusy = false;
+      }
+    }
+    async function clearQuotaHistory() {
+      if (!quotaHistorySupported || qhBusy) return;
+      qhBusy = true;
+      try {
+        const d = await (await postApi('/api/quota-history', { action: 'clear' }, AbortSignal.timeout(10000))).json();
+        if (!d || d.ok === false || d.cleared !== true) {
+          qhClearError = true;
+          if (Array.isArray(d?.pools)) qhData = d;
+          renderUsage();
+          return;
+        }
+        qhClearError = false;
+        if (Array.isArray(d?.pools)) qhData = d;
+        else qhData = { version: 1, nowSec: Math.floor(Date.now() / 1000), pools: [] };
+        qhShift = 0;
+        qhDueAt = Date.now() + 60000;
+        renderUsage();
+      } catch {
+        qhClearError = true;
+        renderUsage();
+      } finally {
+        qhBusy = false;
+      }
+    }
     document.getElementById('usage-root').addEventListener('click', event => {
+      const qhControl = event.target?.closest?.('[data-qh-window], [data-qh-pool], [data-qh-shift], [data-qh-clear]');
+      const qhDs = qhControl && !qhControl.disabled ? qhControl.dataset : null;
+      if (qhDs && ('qhWindow' in qhDs || 'qhPool' in qhDs || 'qhShift' in qhDs || 'qhClear' in qhDs)) {
+        if ('qhClear' in qhDs) {
+          if (qhConfirmClear) {
+            if (qhConfirmTimer) { clearTimeout(qhConfirmTimer); qhConfirmTimer = null; }
+            qhConfirmClear = false;
+            void clearQuotaHistory();
+          } else {
+            qhClearError = false;
+            qhConfirmClear = true;
+            if (qhConfirmTimer) clearTimeout(qhConfirmTimer);
+            qhConfirmTimer = setTimeout(() => { qhConfirmTimer = null; qhConfirmClear = false; renderUsage(); }, 4000);
+            renderUsage();
+          }
+          return;
+        }
+        qhClearError = false;
+        const { qhWindow: winVal, qhPool: poolVal, qhShift: shiftVal } = qhDs;
+        if (winVal) { qhWindow = winVal; qhShift = 0; }
+        if (poolVal) { qhPool = poolVal; qhShift = 0; }
+        if (shiftVal) { qhShift = Math.min(0, qhShift + Number(shiftVal)); }
+        qhConfirmClear = false;
+        renderUsage();
+        const usedQh = document.querySelector(winVal ? '[data-qh-window="' + winVal + '"]' : poolVal ? '[data-qh-pool="' + poolVal + '"]' : '[data-qh-shift="' + shiftVal + '"]');
+        (usedQh?.disabled ? document.querySelector('[data-qh-shift]:enabled') : usedQh)?.focus();
+        return;
+      }
       const control = event.target?.closest?.('[data-usage-scale], [data-usage-period], [data-usage-shift], [data-usage-calendar-toggle]');
       if (!control || control.disabled) return;
       if ('usageCalendarToggle' in control.dataset) {
@@ -2886,6 +3244,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') for (const setting of document.querySelectorAll('.metric-setting')) setting.dataset.helpDismissed = 'true';
     });
+    let activeBgKey = '';
     function applySettings(next, forceInputs = false) {
       prefs = { ...prefs, ...next };
       prefsSig = JSON.stringify(prefs);
@@ -2992,6 +3351,36 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         if (bubbleColorOn) bubblePreview.style.setProperty('--pv-bubble-accent', themeHex);
         else bubblePreview.style.removeProperty('--pv-bubble-accent');
       }
+      const panelTrPct = Number.isFinite(Number(prefs.panelTransparency)) ? Number(prefs.panelTransparency) : 0;
+      const panelTrVal = document.getElementById('panel-transparency-val');
+      if (panelTrVal) panelTrVal.textContent = panelTrPct + '%';
+      for (const [key, wrapId, btnId, resetId] of [
+        ['panelBgLight', 'setting-panel-bg-light-wrap', 'setting-panel-bg-light', 'setting-panel-bg-light-reset'],
+        ['panelBgDark', 'setting-panel-bg-dark-wrap', 'setting-panel-bg-dark', 'setting-panel-bg-dark-reset'],
+      ]) {
+        const val = typeof prefs[key] === 'string' && /^#[0-9a-f]{6}$/i.test(prefs[key]) ? prefs[key].toLowerCase() : '';
+        const wrap = document.getElementById(wrapId);
+        const btn = document.getElementById(btnId);
+        const resetBtn = document.getElementById(resetId);
+        if (wrap) {
+          wrap.dataset.custom = String(Boolean(val));
+          if (val) wrap.style.setProperty('--pv-bg-dot', val);
+          else wrap.style.removeProperty('--pv-bg-dot');
+        }
+        if (btn) btn.setAttribute('aria-expanded', String(activeBgKey === key));
+        if (resetBtn) {
+          resetBtn.hidden = !val;
+          resetBtn.title = settingsLabels.panelBgReset || 'Reset to default';
+          resetBtn.setAttribute('aria-label', settingsLabels.panelBgReset || 'Reset to default');
+        }
+      }
+      const bgHexEl = document.getElementById('pv-bg-hex');
+      if (bgHexEl && settingsLabels.panelBgColor) bgHexEl.setAttribute('aria-label', settingsLabels.panelBgColor);
+      const bgApplyEl = document.getElementById('setting-panel-bg-apply');
+      if (bgApplyEl) bgApplyEl.setAttribute('aria-label', settingsLabels.panelBgColor ? settingsLabels.panelBgColor + ': ✓' : 'Apply');
+      const launchInfoTrPct = Number.isFinite(Number(prefs.launchInfoTransparency)) ? Number(prefs.launchInfoTransparency) : 40;
+      const launchInfoTrVal = document.getElementById('launch-info-transparency-val');
+      if (launchInfoTrVal) launchInfoTrVal.textContent = launchInfoTrPct + '%';
       const petOptions = document.getElementById('setting-pet-options');
       if (petOptions) petOptions.hidden = prefs.inputPet !== true;
       const petCustom = document.getElementById('setting-pet-custom');
@@ -3003,8 +3392,11 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       if (launchInfoRow) launchInfoRow.hidden = prefs.launchArrangement === 'horizontal-fill' || (prefs.launchArrangement === 'horizontal-compact' && prefs.launchStyle !== 'split');
       const launchEdgeRow = document.querySelector('[data-setting-card="launchImageEdge"]');
       if (launchEdgeRow) launchEdgeRow.hidden = prefs.launchStyle !== 'split';
-      const launchModelsStyleRow = document.querySelector('[data-setting-card="launchModelsStyle"]');
-      if (launchModelsStyleRow) launchModelsStyleRow.hidden = prefs.launchShowModels === false;
+      const launchModelsStyleSelect = document.querySelector('.settings select[name="launchModelsStyle"]');
+      if (launchModelsStyleSelect) {
+        launchModelsStyleSelect.disabled = prefs.launchShowModels === false;
+        if (settingsLabels.launchModelsStyle) launchModelsStyleSelect.setAttribute('aria-label', settingsLabels.launchModelsStyle);
+      }
       const headerSelect = document.querySelector('.settings select[name="launchHeaderStyle"]');
       if (headerSelect) {
         const isLeft = prefs.launchLayout === 'top-left' || prefs.launchLayout === 'bottom-left';
@@ -3028,6 +3420,15 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         launchGreetingInput.setAttribute('aria-label', settingsLabels.launchGreeting || 'Greeting');
         if (forceInputs || document.activeElement !== launchGreetingInput) launchGreetingInput.value = String(prefs.launchGreeting || '');
       }
+      const sshOptions = document.getElementById('setting-ssh-bridge-options');
+      if (sshOptions) sshOptions.hidden = prefs.sshBridgeEnabled !== true && lastData?.sshBridge?.isRemoteHost !== true;
+      const sshTargetsInput = document.querySelector('.settings input[name="sshBridgeTargets"]');
+      if (sshTargetsInput) {
+        sshTargetsInput.placeholder = settingsLabels.sshBridgeTargetsHint || '';
+        sshTargetsInput.setAttribute('aria-label', settingsLabels.sshBridgeTargets || 'SSH hosts');
+        if (forceInputs || document.activeElement !== sshTargetsInput) sshTargetsInput.value = String(prefs.sshBridgeTargets || '');
+      }
+      renderSshBridgeStatus();
       const launchNote = document.getElementById('setting-launch-wallpaper-note');
       // The note only appears for an upload error; the Remove button already shows a picture is set.
       if (launchNote) launchNote.hidden = launchNote.dataset.error !== 'true';
@@ -3037,6 +3438,29 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       if (launchCropBtn) launchCropBtn.hidden = !prefs.launchWallpaper || prefs.launchWallpaper === 'none' || activeGalleryItem?.kind === 'html';
       renderLaunchGallery();
       if (prefs.launchPanel === true && !launchGalleryLoaded && typeof postApi === 'function') void loadLaunchGallery();
+      const bgOptions = document.getElementById('setting-bg-wallpaper-options');
+      if (bgOptions) bgOptions.hidden = prefs.bgWallpaperEnabled !== true;
+      const bgNote = document.getElementById('setting-bg-wallpaper-note');
+      if (bgNote) bgNote.hidden = bgNote.dataset.error !== 'true';
+      const bgCropBtn = document.getElementById('setting-bg-wallpaper-crop');
+      if (bgCropBtn) bgCropBtn.hidden = !prefs.bgWallpaper || prefs.bgWallpaper === 'none';
+      const innerPct = Number.isFinite(Number(prefs.bgInnerOpacity)) ? Number(prefs.bgInnerOpacity) : 20;
+      const outerPct = Number.isFinite(Number(prefs.bgOuterOpacity)) ? Number(prefs.bgOuterOpacity) : 35;
+      const blurPx = Number.isFinite(Number(prefs.bgBlur)) ? Number(prefs.bgBlur) : 0;
+      const bgInnerVal = document.getElementById('bg-inner-opacity-val');
+      if (bgInnerVal) bgInnerVal.textContent = innerPct + '%';
+      const bgOuterVal = document.getElementById('bg-outer-opacity-val');
+      if (bgOuterVal) bgOuterVal.textContent = outerPct + '%';
+      const bgBlurVal = document.getElementById('bg-blur-val');
+      if (bgBlurVal) bgBlurVal.textContent = blurPx + 'px';
+      const activeBgPreset = innerPct > 0 && outerPct === 0 ? 'inner'
+        : (innerPct === 0 && outerPct > 0 ? 'outer'
+        : (innerPct > 0 && outerPct > 0 ? 'all' : ''));
+      for (const btn of document.querySelectorAll('[data-bg-preset]')) {
+        btn.dataset.active = String(btn.dataset.bgPreset === activeBgPreset);
+      }
+      renderBgGallery();
+      if (prefs.bgWallpaperEnabled === true && !bgGalleryLoaded && typeof postApi === 'function') void loadBgGallery();
       const speedCard = document.querySelector('[data-setting-card="showSpeed"]');
       if (speedCard) speedCard.dataset.speedFx = String(prefs.showSpeed !== false && prefs.speedAnimation === true);
       const speedAnimCard = document.querySelector('[data-setting-card="speedAnimation"]');
@@ -3079,10 +3503,68 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         swatch.removeAttribute('title');
       }
       syncCollapsedSections();
+      syncSurfaceControls();
       syncConversation();
       renderUsage();
       if (sidebarView === 'stats') replayStats();
       if (lastData) renderHealthNotice();
+    }
+    const SURFACE_SCOPES = {
+      session: { capsule: 'showSessionCapsule', sidebar: 'showSessionSidebar' },
+      quota: { capsule: 'showQuotaCapsule', sidebar: 'showQuotaSidebar' },
+      usage: { capsule: 'showUsageCapsule', sidebar: 'showUsageSidebar' },
+      alert: { capsule: 'showAlertCapsule', sidebar: 'showAlertSidebar' },
+    };
+    function syncSurfaceControls() {
+      for (const btn of document.querySelectorAll('[data-surface-toggle]')) {
+        const key = btn.dataset.surfaceToggle;
+        const active = prefs[key] === true;
+        btn.dataset.active = String(active);
+        btn.setAttribute('aria-pressed', String(active));
+        const tipKey = key === 'showUsageCapsule' ? 'showUsageCapsuleTip'
+          : btn.dataset.surfaceKind === 'capsule' ? 'surfaceCapsuleTip' : 'surfaceSidebarTip';
+        btn.title = settingsLabels[tipKey] || '';
+      }
+      const setDim = (key, dim) => {
+        const card = document.querySelector('#sidebar-settings [data-setting-card="' + key + '"]');
+        if (card) card.dataset.surfaceDim = String(Boolean(dim));
+      };
+      const sessCap = prefs.showSessionCapsule !== false;
+      const sessSide = prefs.showSessionSidebar !== false;
+      const sessBothOff = !sessCap && !sessSide;
+      for (const k of ['showCacheHitInFooter', 'showSpeed']) setDim(k, !sessCap);
+      for (const k of ['cacheIndicator', 'showCacheWarnings', 'showContextWarnings', 'showCompactionCount', 'showContextBreakdown', 'showRequestMetrics', 'showTurnMetrics', 'showConversationUsage']) setDim(k, sessBothOff);
+      const quotaBothOff = prefs.showQuotaCapsule === false && prefs.showQuotaSidebar === false;
+      setDim('showGeminiResets', prefs.showQuotaCapsule === false);
+      for (const k of ['quotaIndicator', 'resetFormat', 'hideUnavailableQuota', 'highlightActiveModel']) setDim(k, quotaBothOff);
+      const usageCap = prefs.showUsageCapsule === true;
+      const usageSide = prefs.showUsageSidebar === true;
+      for (const k of ['showUsageActivity', 'showModelUsage', 'showQuotaHistory', 'showUsageCost']) setDim(k, !usageSide);
+      setDim('usageTooltipDelay', !usageCap && !usageSide);
+      const alertBothOff = prefs.showAlertCapsule === false && prefs.showAlertSidebar === false;
+      for (const k of ['showRequestErrors', 'showQueueWarnings']) setDim(k, alertBothOff);
+
+      const statsContextEl = document.getElementById('stats-context');
+      if (statsContextEl) statsContextEl.hidden = !sessSide;
+      const quotaRootEl = document.getElementById('quota-root');
+      if (quotaRootEl) quotaRootEl.hidden = prefs.showQuotaSidebar === false;
+      const alertEl = document.getElementById('sidebar-alert');
+      if (alertEl && prefs.showAlertSidebar === false) alertEl.hidden = true;
+      const emptyEl = document.getElementById('sidebar-empty');
+      if (emptyEl) {
+        const allOff = !sessSide && prefs.showQuotaSidebar === false && !usageEnabled() && prefs.showAlertSidebar === false;
+        emptyEl.hidden = !allOff;
+      }
+    }
+    function applyAutoCollapse(patch, scope, nextCapsule, nextSidebar) {
+      const pair = SURFACE_SCOPES[scope];
+      if (!pair) return;
+      const wasBothOff = prefs[pair.capsule] !== true && prefs[pair.sidebar] !== true;
+      const isBothOff = !nextCapsule && !nextSidebar;
+      if (wasBothOff === isBothOff) return;
+      const current = Array.isArray(prefs.collapsedSettingsSections) ? prefs.collapsedSettingsSections : [];
+      if (isBothOff && !current.includes(scope)) patch.collapsedSettingsSections = [...current, scope];
+      else if (!isBothOff && current.includes(scope)) patch.collapsedSettingsSections = current.filter(item => item !== scope);
     }
     function syncCollapsedSections() {
       const collapsed = new Set(Array.isArray(prefs.collapsedSettingsSections) ? prefs.collapsedSettingsSections : []);
@@ -3114,20 +3596,50 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
           fontPop.hidden = true;
           fontTrigger?.setAttribute('aria-expanded', 'false');
         }
+        if (typeof setBgPopOpen === 'function') setBgPopOpen('');
       }
       void saveSettings({ collapsedSettingsSections: next });
     }
     {
       const settingsContainer = document.getElementById('sidebar-settings');
       for (const header of settingsContainer?.querySelectorAll(':scope > .settings-scope[data-settings-scope]') || []) {
-        header.addEventListener('click', () => toggleSettingsSection(header.dataset.settingsScope));
+        header.addEventListener('click', event => {
+          if (event.target.closest('.scope-toggles')) return;
+          toggleSettingsSection(header.dataset.settingsScope);
+        });
         header.addEventListener('keydown', event => {
+          if (event.target !== header) return;
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             toggleSettingsSection(header.dataset.settingsScope);
           }
         });
       }
+      for (const btn of settingsContainer?.querySelectorAll('[data-surface-toggle]') || []) {
+        btn.addEventListener('click', event => {
+          event.stopPropagation();
+          const key = btn.dataset.surfaceToggle;
+          const scope = btn.dataset.surfaceScope;
+          const pair = SURFACE_SCOPES[scope];
+          if (!key || !pair) return;
+          const nextVal = !(prefs[key] === true);
+          const patch = { [key]: nextVal };
+          if (scope === 'usage' && key === 'showUsageSidebar' && nextVal && !prefs.showUsageActivity && !prefs.showModelUsage) {
+            patch.showUsageActivity = true;
+            patch.showModelUsage = true;
+          }
+          if (scope === 'alert' && nextVal && prefs.showRequestErrors === false && prefs.showQueueWarnings === false) {
+            patch.showRequestErrors = true;
+            patch.showQueueWarnings = true;
+          }
+          const nextCapsule = key === pair.capsule ? nextVal : prefs[pair.capsule] === true;
+          const nextSidebar = key === pair.sidebar ? nextVal : prefs[pair.sidebar] === true;
+          applyAutoCollapse(patch, scope, nextCapsule, nextSidebar);
+          void saveSettings(patch);
+        });
+      }
+      const emptyAction = document.getElementById('sidebar-empty-action');
+      if (emptyAction) emptyAction.addEventListener('click', () => selectSidebarView('settings', true));
     }
     applySettings(prefs);
     let panelLocked = false;
@@ -3151,8 +3663,11 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     }
     let pendingPatch = null;
     let savedUsageTouched = false;
-    function touchesUsageSetting(patch) { return patch != null && ('showUsageActivity' in patch || 'showModelUsage' in patch); }
+    function touchesUsageSetting(patch) { return patch != null && ('showUsageActivity' in patch || 'showModelUsage' in patch || 'showQuotaHistory' in patch || 'showUsageSidebar' in patch); }
     async function saveSettings(patch) {
+        if (patch != null && !('showUsageSidebar' in patch) && (patch.showUsageActivity === true || patch.showModelUsage === true || patch.showQuotaHistory === true)) {
+          patch = { ...patch, showUsageSidebar: true };
+        }
         if (touchesUsageSetting(patch)) savedUsageTouched = true;
         if (savingSettings) {
           pendingPatch = { ...(pendingPatch || {}), ...patch };
@@ -3191,8 +3706,14 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
           savingSettings = false;
           updateControlState();
           if (triggerUsage && usageEnabled()) {
-            usageDueAt = 0;
-            void refreshUsage();
+            if (usageTokensEnabled()) {
+              usageDueAt = 0;
+              void refreshUsage();
+            }
+            if (usageBlocks().quotaHistory) {
+              qhDueAt = 0;
+              void refreshQuotaHistory();
+            }
           }
         }
     }
@@ -3247,6 +3768,30 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         const value = select.type === 'checkbox' ? select.checked !== (select.name === 'modelEffortPicker') : select.value;
         const patch = { [select.name]: value };
         if (select.name === 'showSpeed' && !value) patch.speedAnimation = false;
+        if (select.name === 'showUsageActivity' || select.name === 'showModelUsage') {
+          const nextAct = select.name === 'showUsageActivity' ? value : prefs.showUsageActivity === true;
+          const nextMod = select.name === 'showModelUsage' ? value : prefs.showModelUsage === true;
+          if (value && prefs.showUsageSidebar !== true) {
+            patch.showUsageSidebar = true;
+            applyAutoCollapse(patch, 'usage', prefs.showUsageCapsule === true, true);
+          } else if (!nextAct && !nextMod && prefs.showUsageSidebar === true) {
+            patch.showUsageSidebar = false;
+            applyAutoCollapse(patch, 'usage', prefs.showUsageCapsule === true, false);
+          }
+        }
+        if (select.name === 'showRequestErrors' || select.name === 'showQueueWarnings') {
+          const nextErr = select.name === 'showRequestErrors' ? value : prefs.showRequestErrors !== false;
+          const nextQueue = select.name === 'showQueueWarnings' ? value : prefs.showQueueWarnings !== false;
+          if (value && prefs.showAlertCapsule === false && prefs.showAlertSidebar === false) {
+            patch.showAlertCapsule = true;
+            patch.showAlertSidebar = true;
+            applyAutoCollapse(patch, 'alert', true, true);
+          } else if (!nextErr && !nextQueue && (prefs.showAlertCapsule !== false || prefs.showAlertSidebar !== false)) {
+            patch.showAlertCapsule = false;
+            patch.showAlertSidebar = false;
+            applyAutoCollapse(patch, 'alert', false, false);
+          }
+        }
         if (select.name === 'launchArrangement' || select.name === 'launchStyle') {
           const wasVertOverlay = prefs.launchArrangement === 'vertical' && prefs.launchStyle !== 'split';
           const nextArr = select.name === 'launchArrangement' ? value : prefs.launchArrangement;
@@ -3309,6 +3854,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       if (launchCropBtn) launchCropBtn.hidden = activeId === 'none' || !activeItem || activeItem.kind === 'html';
     }
     async function loadLaunchGallery() {
+      if (!launchGridEl) return;
       launchGalleryLoaded = true;
       try {
         const res = await postApi('/api/launch-wallpaper', { action: 'list' });
@@ -3367,6 +3913,302 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       void Promise.all([shrinkWallpaper(file, 1600), shrinkWallpaper(file, 200)])
         .then(([dataUrl, thumb]) => postLaunchWallpaper({ action: 'add', dataUrl, thumb, name: file.name }, true), () => showLaunchError('launchWallpaperUnreadable'));
     });
+
+    // Background wallpaper gallery: separate image-only gallery (PNG/JPG/WebP/GIF) with independent inner/outer veils.
+    const bgFile = document.getElementById('setting-bg-wallpaper-file');
+    const bgNoteEl = document.getElementById('setting-bg-wallpaper-note');
+    const bgGridEl = document.getElementById('bg-wallpaper-grid');
+    var bgGalleryItems;
+    if (!Array.isArray(bgGalleryItems)) bgGalleryItems = [];
+    var bgGalleryLoaded;
+    const showBgError = key => {
+      if (!bgNoteEl) return;
+      bgNoteEl.dataset.error = 'true';
+      bgNoteEl.textContent = settingsLabels[key] || key;
+      bgNoteEl.title = bgNoteEl.textContent;
+      bgNoteEl.hidden = false;
+    };
+    const clearBgError = () => {
+      if (!bgNoteEl) return;
+      delete bgNoteEl.dataset.error;
+      bgNoteEl.hidden = true;
+    };
+    function renderBgGallery() {
+      const gridEl = document.getElementById('bg-wallpaper-grid');
+      const itemsList = Array.isArray(bgGalleryItems) ? bgGalleryItems : [];
+      if (!gridEl) return;
+      if (!itemsList.length) {
+        gridEl.hidden = true;
+        gridEl.innerHTML = '';
+        return;
+      }
+      gridEl.hidden = false;
+      const activeId = prefs.bgWallpaper || 'none';
+      const noneLabel = escWp(settingsLabels.launchWallpaperNone || 'None');
+      const removeLabel = escWp(settingsLabels.launchWallpaperRemove || 'Remove');
+      let html = '<button type="button" class="pv-wp-tile is-none' + (activeId === 'none' ? ' active' : '') + '" data-bg-wp-select="none">' + noneLabel + '</button>';
+      for (const item of itemsList) {
+        const isActive = item.id === activeId;
+        const safeId = escWp(item.id);
+        const safeName = escWp(item.name || item.id);
+        const body = item.thumb
+          ? '<img class="pv-wp-thumb" src="' + item.thumb + '" alt="' + safeName + '" />'
+          : '<span class="pv-wp-name">' + safeName + '</span>';
+        html += '<div class="pv-wp-tile' + (isActive ? ' active' : '') + '" role="button" tabindex="0" title="' + safeName + '" data-bg-wp-select="' + safeId + '">'
+          + body
+          + '<button type="button" class="pv-wp-del" data-bg-wp-remove="' + safeId + '" aria-label="' + removeLabel + '">×</button>'
+          + '</div>';
+      }
+      gridEl.innerHTML = html;
+      const bgCropBtn = document.getElementById('setting-bg-wallpaper-crop');
+      const activeItem = itemsList.find(item => item.id === activeId);
+      if (bgCropBtn) bgCropBtn.hidden = activeId === 'none' || !activeItem;
+    }
+    async function loadBgGallery() {
+      if (!bgGridEl) return;
+      bgGalleryLoaded = true;
+      try {
+        const res = await postApi('/api/bg-wallpaper', { action: 'list' });
+        const data = await res?.json();
+        if (Array.isArray(data?.items)) {
+          bgGalleryItems = data.items;
+          renderBgGallery();
+        }
+      } catch { bgGalleryLoaded = false; }
+    }
+    if (prefs.bgWallpaperEnabled === true && !bgGalleryLoaded) void loadBgGallery();
+    async function postBgWallpaper(body, openCropAfter = false) {
+      try {
+        const res = await postApi('/api/bg-wallpaper', body);
+        const data = await res?.json();
+        if (!res?.ok || data?.error) {
+          const errKey = data?.error === 'limit' ? 'launchWallpaperLimit' : (data?.error === 'size' || data?.error === 'type' ? 'launchWallpaperUnreadable' : 'launchWallpaperFailed');
+          showBgError(errKey);
+          return;
+        }
+        clearBgError();
+        if (Array.isArray(data.items)) {
+          bgGalleryItems = data.items;
+          bgGalleryLoaded = true;
+        }
+        applySettings(data, true);
+        if (openCropAfter && body?.dataUrl && data?.item?.id) openCropModal(body.dataUrl, data.item.id, 'bg');
+      } catch { showBgError('launchWallpaperFailed'); }
+    }
+    bgGridEl?.addEventListener('click', event => {
+      const del = event.target.closest?.('[data-bg-wp-remove]');
+      if (del) {
+        event.stopPropagation();
+        void postBgWallpaper({ action: 'remove', id: del.dataset.bgWpRemove });
+        return;
+      }
+      const tile = event.target.closest?.('[data-bg-wp-select]');
+      if (tile) void postBgWallpaper({ action: 'select', id: tile.dataset.bgWpSelect });
+    });
+    bgGridEl?.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const tile = event.target.closest?.('[data-bg-wp-select]');
+      if (!tile || event.target.closest?.('[data-bg-wp-remove]')) return;
+      event.preventDefault();
+      void postBgWallpaper({ action: 'select', id: tile.dataset.bgWpSelect });
+    });
+    bgFile?.addEventListener('change', () => {
+      const file = bgFile.files?.[0];
+      bgFile.value = '';
+      if (!file) return;
+      const isHtmlFile = /\\.html?$/i.test(file.name || '') || file.type === 'text/html';
+      const allowedBgTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+      if (isHtmlFile || !allowedBgTypes.includes(String(file.type || '').toLowerCase())) {
+        showBgError('launchWallpaperUnreadable');
+        return;
+      }
+      const keepOriginal = (file.type === 'image/gif' && file.size <= 8 * 1024 * 1024)
+        || ((file.type === 'image/png' || file.type === 'image/webp') && file.size <= 6 * 1024 * 1024);
+      const readData = keepOriginal ? readAsDataUrl(file) : shrinkWallpaper(file, 2560);
+      const readThumb = shrinkWallpaper(file, 200).catch(() => '');
+      void Promise.all([readData, readThumb])
+        .then(([dataUrl, thumb]) => postBgWallpaper({ action: 'add', dataUrl, thumb, name: file.name }, true), () => showBgError('launchWallpaperUnreadable'));
+    });
+    for (const btn of document.querySelectorAll('[data-bg-preset]')) {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.bgPreset;
+        if (preset === 'inner') void saveSettings({ bgInnerOpacity: 25, bgOuterOpacity: 0 });
+        else if (preset === 'outer') void saveSettings({ bgInnerOpacity: 0, bgOuterOpacity: 35 });
+        else void saveSettings({ bgInnerOpacity: 20, bgOuterOpacity: 35 });
+      });
+    }
+    const bgLiveReadout = (name, id, suffix) => {
+      const el = document.querySelector('#setting-bg-wallpaper-options input[name="' + name + '"]');
+      const out = document.getElementById(id);
+      el?.addEventListener('input', () => { if (out) out.textContent = el.value + suffix; });
+    };
+    bgLiveReadout('bgInnerOpacity', 'bg-inner-opacity-val', '%');
+    bgLiveReadout('bgOuterOpacity', 'bg-outer-opacity-val', '%');
+    bgLiveReadout('bgBlur', 'bg-blur-val', 'px');
+    const panelTrSlider = document.getElementById('setting-panel-transparency');
+    const panelTrOut = document.getElementById('panel-transparency-val');
+    panelTrSlider?.addEventListener('input', () => { if (panelTrOut) panelTrOut.textContent = panelTrSlider.value + '%'; });
+    const launchInfoTrSlider = document.querySelector('#setting-launch-options input[name="launchInfoTransparency"]');
+    const launchInfoTrOut = document.getElementById('launch-info-transparency-val');
+    launchInfoTrSlider?.addEventListener('input', () => { if (launchInfoTrOut) launchInfoTrOut.textContent = launchInfoTrSlider.value + '%'; });
+    const bgPop = document.getElementById('pv-bg-pop');
+    const bgPopTitle = document.getElementById('pv-bg-pop-title');
+    const bgPreviewDot = document.getElementById('pv-bg-preview-dot');
+    const bgHexInp = document.getElementById('pv-bg-hex');
+    const bgApplyBtn = document.getElementById('setting-panel-bg-apply');
+    const bgSvPad = document.getElementById('pv-bg-sv');
+    const bgSvThumb = document.getElementById('pv-bg-sv-thumb');
+    const bgHueInp = document.getElementById('pv-bg-hue');
+    const bgRInp = document.getElementById('pv-bg-r');
+    const bgGInp = document.getElementById('pv-bg-g');
+    const bgBInp = document.getElementById('pv-bg-b');
+    const bgRVal = document.getElementById('pv-bg-r-val');
+    const bgGVal = document.getElementById('pv-bg-g-val');
+    const bgBVal = document.getElementById('pv-bg-b-val');
+    let bgColorState = { h: 220, s: 0, v: 1 };
+    const hexToRgb = hex => {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const rgbToHex = (r, g, b) => '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
+    const rgbToHsv = (r, g, b) => {
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+      let h = 0;
+      if (d > 0) {
+        if (max === rn) h = ((gn - bn) / d) % 6;
+        else if (max === gn) h = (bn - rn) / d + 2;
+        else h = (rn - gn) / d + 4;
+        h = Math.round(h * 60);
+        if (h < 0) h += 360;
+      }
+      return [h, max === 0 ? 0 : d / max, max];
+    };
+    const hsvToRgb = (h, s, v) => {
+      const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+      let rn = 0, gn = 0, bn = 0;
+      if (h < 60) { rn = c; gn = x; }
+      else if (h < 120) { rn = x; gn = c; }
+      else if (h < 180) { gn = c; bn = x; }
+      else if (h < 240) { gn = x; bn = c; }
+      else if (h < 300) { rn = x; bn = c; }
+      else { rn = c; bn = x; }
+      return [Math.round((rn + m) * 255), Math.round((gn + m) * 255), Math.round((bn + m) * 255)];
+    };
+    const syncBgPopFromHsv = (h, s, v, updateHex = true) => {
+      bgColorState = { h: Math.max(0, Math.min(360, h)), s: Math.max(0, Math.min(1, s)), v: Math.max(0, Math.min(1, v)) };
+      const [r, g, b] = hsvToRgb(bgColorState.h, bgColorState.s, bgColorState.v);
+      const hex = rgbToHex(r, g, b);
+      if (bgSvPad) bgSvPad.style.setProperty('--pv-bg-hue', String(Math.round(bgColorState.h)));
+      if (bgSvThumb) {
+        bgSvThumb.style.left = (bgColorState.s * 100).toFixed(1) + '%';
+        bgSvThumb.style.top = ((1 - bgColorState.v) * 100).toFixed(1) + '%';
+      }
+      if (bgHueInp) bgHueInp.value = String(Math.round(bgColorState.h));
+      if (bgRInp) bgRInp.value = String(r);
+      if (bgGInp) bgGInp.value = String(g);
+      if (bgBInp) bgBInp.value = String(b);
+      if (bgRVal) bgRVal.textContent = String(r);
+      if (bgGVal) bgGVal.textContent = String(g);
+      if (bgBVal) bgBVal.textContent = String(b);
+      if (bgPreviewDot) bgPreviewDot.style.setProperty('--pv-bg-dot', hex);
+      if (updateHex && bgHexInp) bgHexInp.value = hex;
+      return hex;
+    };
+    const setBgPopOpen = (key, restoreFocus = false) => {
+      const prevKey = activeBgKey;
+      activeBgKey = key || '';
+      if (!bgPop) return;
+      bgPop.hidden = !activeBgKey;
+      const lightBtn = document.getElementById('setting-panel-bg-light');
+      const darkBtn = document.getElementById('setting-panel-bg-dark');
+      lightBtn?.setAttribute('aria-expanded', String(activeBgKey === 'panelBgLight'));
+      darkBtn?.setAttribute('aria-expanded', String(activeBgKey === 'panelBgDark'));
+      if (!activeBgKey) {
+        if (restoreFocus && prevKey) (prevKey === 'panelBgDark' ? darkBtn : lightBtn)?.focus?.();
+        return;
+      }
+      const fallback = activeBgKey === 'panelBgDark' ? '#18181c' : '#ffffff';
+      const cur = typeof prefs[activeBgKey] === 'string' && /^#[0-9a-f]{6}$/i.test(prefs[activeBgKey]) ? prefs[activeBgKey].toLowerCase() : fallback;
+      if (bgPopTitle) bgPopTitle.textContent = (activeBgKey === 'panelBgDark' ? settingsLabels.panelBgDark : settingsLabels.panelBgLight) || '';
+      const [r, g, b] = hexToRgb(cur);
+      const [h, s, v] = rgbToHsv(r, g, b);
+      syncBgPopFromHsv(s === 0 || v === 0 ? bgColorState.h : h, s, v, true);
+    };
+    const commitBgPop = (closeAfter = false, restoreFocus = false) => {
+      if (!activeBgKey) return;
+      const curFromState = rgbToHex(...hsvToRgb(bgColorState.h, bgColorState.s, bgColorState.v));
+      const raw = String(bgHexInp?.value || '').trim().toLowerCase();
+      const hex = /^#[0-9a-f]{6}$/.test(raw) ? raw : curFromState;
+      if (hex !== curFromState) {
+        const [r, g, b] = hexToRgb(hex);
+        const [h, s, v] = rgbToHsv(r, g, b);
+        syncBgPopFromHsv(s === 0 || v === 0 ? bgColorState.h : h, s, v, true);
+      } else if (bgHexInp && bgHexInp.value !== hex) {
+        bgHexInp.value = hex;
+      }
+      const key = activeBgKey;
+      if (closeAfter) setBgPopOpen('', restoreFocus);
+      if (prefs[key] !== hex) void saveSettings({ [key]: hex });
+    };
+    for (const [key, btnId, resetId] of [
+      ['panelBgLight', 'setting-panel-bg-light', 'setting-panel-bg-light-reset'],
+      ['panelBgDark', 'setting-panel-bg-dark', 'setting-panel-bg-dark-reset'],
+    ]) {
+      const btn = document.getElementById(btnId);
+      const resetBtn = document.getElementById(resetId);
+      btn?.addEventListener('click', () => setBgPopOpen(activeBgKey === key ? '' : key));
+      resetBtn?.addEventListener('click', () => {
+        if (activeBgKey === key) setBgPopOpen('', true);
+        if (prefs[key]) void saveSettings({ [key]: '' });
+      });
+    }
+    bgApplyBtn?.addEventListener('click', () => commitBgPop(true, true));
+    bgHueInp?.addEventListener('input', () => syncBgPopFromHsv(Number(bgHueInp.value), bgColorState.s, bgColorState.v, true));
+    bgHueInp?.addEventListener('change', () => commitBgPop(false));
+    for (const slider of [bgRInp, bgGInp, bgBInp]) {
+      slider?.addEventListener('input', () => {
+        const [h, s, v] = rgbToHsv(Number(bgRInp.value), Number(bgGInp.value), Number(bgBInp.value));
+        syncBgPopFromHsv(s === 0 || v === 0 ? bgColorState.h : h, s, v, true);
+      });
+      slider?.addEventListener('change', () => commitBgPop(false));
+    }
+    if (bgSvPad) {
+      let draggingSv = false;
+      const pickSv = event => {
+        const rect = bgSvPad.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const s = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+        const v = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
+        syncBgPopFromHsv(bgColorState.h, s, v, true);
+      };
+      bgSvPad.addEventListener('pointerdown', event => {
+        draggingSv = true;
+        bgSvPad.setPointerCapture?.(event.pointerId);
+        pickSv(event);
+      });
+      bgSvPad.addEventListener('pointermove', event => { if (draggingSv) pickSv(event); });
+      const endSv = event => {
+        if (!draggingSv) return;
+        draggingSv = false;
+        pickSv(event);
+        commitBgPop(false);
+      };
+      bgSvPad.addEventListener('pointerup', endSv);
+      bgSvPad.addEventListener('pointercancel', endSv);
+    }
+    bgHexInp?.addEventListener('input', () => {
+      const raw = String(bgHexInp.value || '').trim().toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(raw)) {
+        const [r, g, b] = hexToRgb(raw);
+        const [h, s, v] = rgbToHsv(r, g, b);
+        syncBgPopFromHsv(s === 0 || v === 0 ? bgColorState.h : h, s, v, false);
+      }
+    });
+    bgHexInp?.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); commitBgPop(true, true); }
+    });
+
     // Interactive pan & zoom framing modal for image wallpapers.
     const cropModal = document.getElementById('launch-crop-modal');
     const cropFrame = document.getElementById('launch-crop-frame');
@@ -3374,7 +4216,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     const cropSafe = document.getElementById('launch-crop-safe');
     const cropZoom = document.getElementById('launch-crop-zoom');
     const cropPct = document.getElementById('launch-crop-pct');
-    let cropState = { id: '', fx: 50, fy: 20, zoom: 100, natW: 16, natH: 9, dragging: false, startX: 0, startY: 0, startFx: 50, startFy: 20 };
+    let cropState = { target: 'launch', id: '', fx: 50, fy: 20, zoom: 100, natW: 16, natH: 9, dragging: false, startX: 0, startY: 0, startFx: 50, startFy: 20 };
     function updateCropPreview() {
       if (!cropPic) return;
       const z = cropState.zoom / 100;
@@ -3384,41 +4226,52 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       if (cropZoom) cropZoom.value = String(Math.round(cropState.zoom));
       if (cropPct) cropPct.textContent = Math.round(cropState.zoom) + '%';
     }
-    function openCropModal(dataUrl, id = '') {
+    function openCropModal(dataUrl, id = '', target = 'launch') {
       if (!cropModal || !cropFrame || !cropPic || !dataUrl) return;
-      const cardW = Number(prefs.launchPanelWidth) || 780;
-      const cardH = Number(prefs.launchPanelHeight) || 380;
-      const infoShare = (Number(prefs.launchInfoWidth) || 60) / 100;
-      const imgShare = 1 - infoShare;
-      const isOverlay = prefs.launchStyle !== 'split';
-      const layout = prefs.launchLayout || 'bottom-right';
-      const arr = prefs.launchArrangement || 'horizontal-fill';
-      const isLeft = layout === 'top-left' || layout === 'bottom-left';
-      const isTop = layout === 'top-left' || layout === 'top-right';
-      let aspect = cardW / cardH;
-      if (!isOverlay) {
-        aspect = arr === 'horizontal-fill' ? (cardW / Math.max(150, cardH * 0.45)) : ((cardW * imgShare) / cardH);
-      }
-      cropFrame.style.aspectRatio = aspect.toFixed(3);
-      cropFrame.style.width = aspect < 1 ? Math.round(Math.min(330, 240 * aspect)) + 'px' : '100%';
-      if (cropSafe) {
-        if (isOverlay) {
-          cropSafe.hidden = false;
-          if (arr === 'horizontal-fill') {
-            cropSafe.style.cssText = isTop ? 'left:8px;right:8px;top:8px;height:38%;bottom:auto;width:auto' : 'left:8px;right:8px;bottom:8px;height:38%;top:auto;width:auto';
-          } else if (arr === 'horizontal-compact') {
-            cropSafe.style.cssText = (isLeft ? 'left:8px;right:auto;' : 'right:8px;left:auto;') + (isTop ? 'top:8px;bottom:auto;' : 'bottom:8px;top:auto;') + 'width:62%;height:36%';
-          } else {
-            cropSafe.style.cssText = (isLeft ? 'left:8px;right:auto;' : 'right:8px;left:auto;') + (isTop ? 'top:8px;bottom:auto;' : 'bottom:8px;top:auto;') + 'width:' + Math.round(infoShare * 92) + '%;height:56%';
-          }
-        } else {
-          cropSafe.hidden = true;
+      cropState.target = target === 'bg' ? 'bg' : 'launch';
+      if (cropState.target === 'bg') {
+        cropFrame.style.aspectRatio = '1.600';
+        cropFrame.style.width = '100%';
+        if (cropSafe) cropSafe.hidden = true;
+        cropState.id = id || prefs.bgWallpaper || '';
+        cropState.fx = Number.isFinite(prefs.bgFocusX) ? prefs.bgFocusX : 50;
+        cropState.fy = Number.isFinite(prefs.bgFocusY) ? prefs.bgFocusY : 50;
+        cropState.zoom = Number.isFinite(prefs.bgImageZoom) ? prefs.bgImageZoom : 100;
+      } else {
+        const cardW = Number(prefs.launchPanelWidth) || 780;
+        const cardH = Number(prefs.launchPanelHeight) || 380;
+        const infoShare = (Number(prefs.launchInfoWidth) || 60) / 100;
+        const imgShare = 1 - infoShare;
+        const isOverlay = prefs.launchStyle !== 'split';
+        const layout = prefs.launchLayout || 'bottom-right';
+        const arr = prefs.launchArrangement || 'horizontal-fill';
+        const isLeft = layout === 'top-left' || layout === 'bottom-left';
+        const isTop = layout === 'top-left' || layout === 'top-right';
+        let aspect = cardW / cardH;
+        if (!isOverlay) {
+          aspect = arr === 'horizontal-fill' ? (cardW / Math.max(150, cardH * 0.45)) : ((cardW * imgShare) / cardH);
         }
+        cropFrame.style.aspectRatio = aspect.toFixed(3);
+        cropFrame.style.width = aspect < 1 ? Math.round(Math.min(330, 240 * aspect)) + 'px' : '100%';
+        if (cropSafe) {
+          if (isOverlay) {
+            cropSafe.hidden = false;
+            if (arr === 'horizontal-fill') {
+              cropSafe.style.cssText = isTop ? 'left:8px;right:8px;top:8px;height:38%;bottom:auto;width:auto' : 'left:8px;right:8px;bottom:8px;height:38%;top:auto;width:auto';
+            } else if (arr === 'horizontal-compact') {
+              cropSafe.style.cssText = (isLeft ? 'left:8px;right:auto;' : 'right:8px;left:auto;') + (isTop ? 'top:8px;bottom:auto;' : 'bottom:8px;top:auto;') + 'width:62%;height:36%';
+            } else {
+              cropSafe.style.cssText = (isLeft ? 'left:8px;right:auto;' : 'right:8px;left:auto;') + (isTop ? 'top:8px;bottom:auto;' : 'bottom:8px;top:auto;') + 'width:' + Math.round(infoShare * 92) + '%;height:56%';
+            }
+          } else {
+            cropSafe.hidden = true;
+          }
+        }
+        cropState.id = id || prefs.launchWallpaper || '';
+        cropState.fx = Number.isFinite(prefs.launchFocusX) ? prefs.launchFocusX : 50;
+        cropState.fy = Number.isFinite(prefs.launchFocusY) ? prefs.launchFocusY : 20;
+        cropState.zoom = Number.isFinite(prefs.launchImageZoom) ? prefs.launchImageZoom : 100;
       }
-      cropState.id = id || prefs.launchWallpaper || '';
-      cropState.fx = Number.isFinite(prefs.launchFocusX) ? prefs.launchFocusX : 50;
-      cropState.fy = Number.isFinite(prefs.launchFocusY) ? prefs.launchFocusY : 20;
-      cropState.zoom = Number.isFinite(prefs.launchImageZoom) ? prefs.launchImageZoom : 100;
       cropPic.style.backgroundImage = 'url(' + dataUrl + ')';
       const probe = new Image();
       probe.onload = () => { cropState.natW = probe.naturalWidth || 16; cropState.natH = probe.naturalHeight || 9; };
@@ -3431,7 +4284,14 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       try {
         const res = await postApi('/api/launch-wallpaper', { action: 'read' });
         const data = await res?.json();
-        if (data?.dataUrl && data?.kind === 'image') openCropModal(data.dataUrl, data.id);
+        if (data?.dataUrl && data?.kind === 'image') openCropModal(data.dataUrl, data.id, 'launch');
+      } catch {}
+    });
+    document.getElementById('setting-bg-wallpaper-crop')?.addEventListener('click', async () => {
+      try {
+        const res = await postApi('/api/bg-wallpaper', { action: 'read' });
+        const data = await res?.json();
+        if (data?.dataUrl && data?.kind === 'image') openCropModal(data.dataUrl, data.id, 'bg');
       } catch {}
     });
     cropFrame?.addEventListener('pointerdown', event => {
@@ -3473,15 +4333,16 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       updateCropPreview();
     });
     document.getElementById('launch-crop-reset')?.addEventListener('click', () => {
-      cropState.fx = 50; cropState.fy = 20; cropState.zoom = 100;
+      cropState.fx = 50; cropState.fy = cropState.target === 'bg' ? 50 : 20; cropState.zoom = 100;
       updateCropPreview();
     });
     document.getElementById('launch-crop-cancel')?.addEventListener('click', closeCropModal);
     cropModal?.addEventListener('click', event => { if (event.target === cropModal) closeCropModal(); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && cropModal && !cropModal.hidden) closeCropModal(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && cropModal && cropModal.hidden === false) { event.preventDefault?.(); event.stopImmediatePropagation?.(); closeCropModal(); } });
     document.getElementById('launch-crop-save')?.addEventListener('click', () => {
       closeCropModal();
-      void postLaunchWallpaper({
+      const post = cropState.target === 'bg' ? postBgWallpaper : postLaunchWallpaper;
+      void post({
         action: 'crop',
         id: cropState.id,
         focusX: Math.round(cropState.fx),
@@ -3758,8 +4619,16 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       });
     }
     document.addEventListener('pointerdown', event => {
-      if (!fontPop || fontPop.hidden) return;
-      if (!event.target.closest('[data-setting-card="fontFamily"]')) setFontPopOpen(false);
+      if (fontPop && !fontPop.hidden && !event.target?.closest?.('[data-setting-card="fontFamily"]')) setFontPopOpen(false);
+      if (activeBgKey && bgPop && !bgPop.hidden && !event.target?.closest?.('[data-setting-card="panelBgColor"]')) setBgPopOpen('');
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (activeBgKey && bgPop && !bgPop.hidden && cropModal?.hidden !== false) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        setBgPopOpen('', true);
+      }
     });
     for (const chip of document.querySelectorAll('[data-custom-font-preset]')) {
       chip.addEventListener('click', () => {
@@ -3846,6 +4715,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       };
       // The usage history keeps its own, slower pace and never holds up this poll.
       void refreshUsage();
+      void refreshQuotaHistory();
       try {
         const projectId = window.sidecar?.projectId ?? new URLSearchParams(location.search).get('projectId');
         const res = await postApi('/api/context', { conversationId: convId, projectId }, AbortSignal.timeout(6000), isCurrent);
@@ -3874,6 +4744,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
           renderModelList();
           if (sidebarView === 'stats') replayStats();
           renderHealthNotice();
+          renderSshBridgeStatus();
         }
         if (!savingSettings && requestedSettingsEpoch === settingsEpoch) void versionPanel.checkAutomatically();
       } catch {
@@ -3895,7 +4766,18 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
       const now = Date.now();
       const generation = d.requestTimingAvailable === false ? null : d.generation;
       // Time can change what is shown even when the response is identical.
-      const alert = presentation.alertView(d, prefs, labels, now);
+      const alert = presentation.alertView(d, prefs, labels, now, !!d.turnSpeed?.hasActiveStep);
+      const alertEl = document.getElementById('sidebar-alert');
+      if (alertEl) {
+        const showAlert = prefs.showAlertSidebar !== false && alert.visible;
+        alertEl.hidden = !showAlert;
+        alertEl.dataset.alertMode = showAlert ? alert.mode : 'none';
+        if (showAlert) {
+          document.getElementById('sidebar-alert-heading').textContent = alert.heading || alert.label || '';
+          document.getElementById('sidebar-alert-detail').textContent = alert.detail || '';
+          document.getElementById('sidebar-alert-diag').textContent = alert.diagnostic || '';
+        }
+      }
       const elapsed = prefs.showTurnMetrics && d.turnMetrics
         ? presentation.turnMetricsText(d.turnMetrics, labels, now).elapsed : '';
       const sig = JSON.stringify([prefsSig, d.contextTokens, d.maxContextTokens, d.cachedIn, d.uncachedIn,
@@ -3929,9 +4811,13 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         document.getElementById('val-out-pct').textContent = ctx.outPct;
         statsSig = sig;
       }
-      renderCache(d, now);
+      if (prefs.showSessionSidebar !== false) renderCache(d, now);
       renderKeepWarm(d, now);
-      renderQuota(d.quotaGroups, now, d.quotaStaleAt, d.quotaPaused === true);
+      if (prefs.showQuotaSidebar !== false) renderQuota(d.quotaGroups, now, d.quotaStaleAt, d.quotaPaused === true);
+      else {
+        const root = document.getElementById('quota-root');
+        if (root && root.childElementCount) { root.replaceChildren(); quotaSig = ''; }
+      }
     }
 
     let keepWarmBusy = false;
@@ -4006,6 +4892,62 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     }
 
     // Shown on both tabs; text follows the open tab's language.
+    function renderSshBridgeStatus() {
+      const statusEl = document.getElementById('setting-ssh-bridge-status');
+      const restartBtn = document.getElementById('setting-ssh-bridge-restart');
+      const targetsInput = document.querySelector('.settings input[name="sshBridgeTargets"]');
+      if (!statusEl && !restartBtn) return;
+      const info = lastData?.sshBridge || null;
+      const isRemote = info?.isRemoteHost === true;
+      if (targetsInput) targetsInput.disabled = isRemote;
+      if (restartBtn) {
+        restartBtn.disabled = restartingSshBridge || isRemote || prefs.sshBridgeEnabled !== true;
+        restartBtn.textContent = restartingSshBridge
+          ? (settingsLabels.sshBridgeRestarting || 'Restarting...')
+          : (settingsLabels.sshBridgeRestart || 'Restart bridge');
+      }
+      if (!statusEl) return;
+      if (isRemote) {
+        statusEl.textContent = settingsLabels.sshBridgeStatusRemote || 'Remote host session';
+        return;
+      }
+      const state = info?.state || (prefs.sshBridgeEnabled === true ? 'idle' : 'disabled');
+      const targets = Array.isArray(info?.targets) ? info.targets : [];
+      if (state === 'disabled') statusEl.textContent = settingsLabels.sshBridgeStatusDisabled || 'Disabled';
+      else if (state === 'waiting-cdp') statusEl.textContent = settingsLabels.sshBridgeStatusWaitingCdp || 'Waiting for CDP';
+      else if (state === 'running') {
+        const summary = targets.filter(t => t.status === 'running').map(t => t.target + ':' + t.port).join(', ');
+        statusEl.textContent = summary ? (settingsLabels.sshBridgeStatusRunning || 'Bridging') + ' (' + summary + ')' : (settingsLabels.sshBridgeStatusRunning || 'Bridging');
+      } else if (state === 'reconnecting') {
+        const err = targets.find(t => t.error)?.error || '';
+        statusEl.textContent = err ? (settingsLabels.sshBridgeStatusReconnecting || 'Reconnecting') + ': ' + err : (settingsLabels.sshBridgeStatusReconnecting || 'Reconnecting');
+      } else {
+        statusEl.textContent = settingsLabels.sshBridgeStatusIdle || 'Idle';
+      }
+    }
+    const sshBridgeRestartBtn = document.getElementById('setting-ssh-bridge-restart');
+    if (sshBridgeRestartBtn) {
+      sshBridgeRestartBtn.addEventListener('click', async () => {
+        if (restartingSshBridge) return;
+        restartingSshBridge = true;
+        renderSshBridgeStatus();
+        try {
+          const res = await postApi('/api/ssh-bridge/restart');
+          const result = await res.json();
+          if (lastData && result && 'sshBridge' in result) lastData.sshBridge = result.sshBridge;
+        } catch {}
+        finally {
+          restartingSshBridge = false;
+          renderSshBridgeStatus();
+        }
+      });
+    }
+    const sshBridgeTargetsInput = document.querySelector('.settings input[name="sshBridgeTargets"]');
+    if (sshBridgeTargetsInput) {
+      sshBridgeTargetsInput.addEventListener('change', () => {
+        void saveSettings({ sshBridgeTargets: sshBridgeTargetsInput.value });
+      });
+    }
     let fixingShortcut = false;
     let shortcutFixMessageKey = '';
     const cdpFixBtn = document.getElementById('cdp-fix-btn');
@@ -4127,6 +5069,7 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
         const detailPop = control.closest('.pv-detail-pop');
         const parentDisabled = (control.name === 'speedAnimation' && prefs.showSpeed === false)
           || (control.name === 'showAvgTps' && prefs.showRequestMetrics === false)
+          || (control.name === 'launchModelsStyle' && prefs.launchShowModels === false)
           || (prefs.modelEffortPicker !== true && control.name !== 'modelEffortPicker' && fxSection.contains(control))
           || (!!optionCard && !control.closest('.setting-head > .setting-check, .setting-pair-item') && optionCard.dataset.checked === 'false')
           || (!!thresholdCard && !control.closest('.setting-head > .setting-check, .setting-pair-item') && thresholdCard.dataset.checked === 'false')
@@ -4150,6 +5093,12 @@ export function createSidebarHtml({ version: CURRENT_VERSION, releasesUrl: RELEA
     }
     window.addEventListener('resize', updateSidebarPolling);
     document.addEventListener('visibilitychange', updateSidebarPolling);
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      new MutationObserver(() => { presentation.apply(document.body, prefs); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
+    }
+    if (typeof matchMedia === 'function') {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { presentation.apply(document.body, prefs); });
+    }
     updateSidebarPolling();
   </script>
 </body>

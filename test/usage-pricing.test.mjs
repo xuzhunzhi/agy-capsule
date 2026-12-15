@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { estimateRequestCost, formatUsd, normalizeModelKey, resolveModelPricing } from '../agy-capsule/sidecars/agy_capsule/pricing.mjs';
-import { summarizeUsage } from '../agy-capsule/sidecars/agy_capsule/usage_history.mjs';
+import { createUsageHistory, summarizeUsage } from '../agy-capsule/sidecars/agy_capsule/usage_history.mjs';
 import { createUsagePresentation } from '../agy-capsule/sidecars/agy_capsule/usage_ui.mjs';
 import { createPresentation } from '../agy-capsule/sidecars/agy_capsule/ui.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-capsule/sidecars/agy_capsule/settings.mjs';
@@ -135,4 +135,112 @@ test('usage_ui renders equivalent API cost only when showCost is enabled and set
   assert.match(costModels, /class="usage-model has-cost"/);
   assert.match(costModels, /<span class="usage-model-cost">≈\$2\.40<\/span>/);
   assert.match(costModels, /<span class="usage-model-cost">—<\/span>/);
+});
+
+test('createUsageHistory optionally tracks costs incrementally and keeps plain snapshots cost-free', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-usage-cost-index-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dirs = ['z', 'a'].map(name => join(root, name));
+  dirs.forEach(dir => mkdirSync(dir));
+  const data = new Map();
+  const put = (dir, name, rows) => {
+    const path = join(dirs[dir], name + '.db');
+    if (data.has(path)) appendFileSync(path, 'x');
+    else writeFileSync(path, 'fixture');
+    data.set(path, rows);
+    return path;
+  };
+  const remove = path => { rmSync(path); data.delete(path); };
+  const readRequests = path => data.get(path);
+  const ordered = () => [...data].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .flatMap(([path, rows]) => rows.map(r => ({ ...r, source: r.source || path })));
+  const expected = includeCost => ({ ...summarizeUsage(ordered(), { includeCost }), unread: 0 });
+  const assertApprox = (actual, want) => {
+    if (typeof want === 'number') {
+      assert.ok(typeof actual === 'number' && Math.abs(actual - want) < 1e-9, `${actual} != ${want}`);
+    } else if (Array.isArray(want)) {
+      assert.equal(actual.length, want.length);
+      want.forEach((value, i) => assertApprox(actual[i], value));
+    } else if (want && typeof want === 'object') {
+      assert.deepEqual(Object.keys(actual).sort(), Object.keys(want).sort());
+      for (const key of Object.keys(want)) assertApprox(actual[key], want[key]);
+    } else {
+      assert.equal(actual, want);
+    }
+  };
+  const day = new Date(2026, 10, 26, 12).getTime();
+  const priced = (id, uncached, overrides = {}) => ({
+    id, at: day, model: 'Gemini 4 Hydrogen (Medium)', uncached, cacheRead: 0, cacheWrite: 0, output: 0, ...overrides,
+  });
+  const unpriced = (id, uncached, overrides = {}) => ({
+    id, at: day, model: 'Mystery Model', uncached, cacheRead: 0, cacheWrite: 0, output: 0, ...overrides,
+  });
+  const a = put(0, 'a', [
+    priced('p1', 100_000, { output: 10_000 }),
+    unpriced('u1', 5_000),
+    priced('dup', 300, { output: 1_000 }),
+    priced('', 7_000, { at: null }),
+    unpriced('u-day2', 1_000, { at: day + 86400_000 }),
+  ]);
+  const b = put(1, 'b', [
+    unpriced('u2', 2_000, { at: null }),
+    priced('dup', 100),
+  ]);
+  const history = createUsageHistory({ directories: dirs, readRequests, includeCost: true });
+  const first = await history.read();
+  assertApprox(first, expected(true));
+  for (const dayEntry of first.days) {
+    assert.ok(dayEntry.cost && typeof dayEntry.cost.usd === 'number');
+    for (const model of dayEntry.models) assert.ok(model.cost && typeof model.cost.usd === 'number');
+  }
+  assert.ok(first.undated.cost && typeof first.undated.cost.usd === 'number');
+  assert.ok(first.days.reduce((sum, dayEntry) => sum + dayEntry.cost.unpriced, 0) > 0, 'unpriced models are counted');
+  assert.ok(first.days.reduce((sum, dayEntry) => sum + dayEntry.cost.priced, 0) > 0, 'priced models are counted');
+  assert.ok(first.undated.cost.unpriced > 0 && first.undated.cost.priced > 0);
+  const oldSnapshot = structuredClone(first);
+
+  // Replace one file: its costs update and the duplicate winner falls back to the other file.
+  put(0, 'a', [
+    priced('p1', 150_000, { output: 5_000 }),
+    unpriced('u1', 10_000),
+    priced('dup', 50), // loses to b's duplicate (100 tokens)
+    unpriced('', 3_000, { at: null }),
+  ]);
+  const second = await history.read();
+  assertApprox(second, expected(true));
+  assert.ok(second.undated.cost.unpriced > 0);
+  assert.deepEqual(first, oldSnapshot, 'earlier cost snapshots keep their own values');
+  assert.notEqual(second.undated.cost, first.undated.cost, 'snapshot costs are copied, not shared');
+  if (second.days[0] && first.days[0]) assert.notEqual(second.days[0].cost, first.days[0].cost);
+  const secondSnapshot = structuredClone(second);
+
+  // Delete a file: removed priced/unpriced contributions disappear and the winner changes again.
+  remove(b);
+  const third = await history.read();
+  assertApprox(third, expected(true));
+  assert.deepEqual(first, oldSnapshot);
+  assert.deepEqual(second, secondSnapshot, 'intermediate cost snapshots also stay unchanged');
+
+  // Deleting everything leaves zeroed cost buckets, not missing ones.
+  remove(a);
+  const empty = await history.read();
+  assertApprox(empty, expected(true));
+  assert.equal(empty.days.length, 0);
+  assertApprox(empty.undated.cost, {
+    usd: 0, uncachedUsd: 0, cacheReadUsd: 0, cacheWriteUsd: 0, outputUsd: 0, priced: 0, unpriced: 0,
+  });
+
+  // includeCost:false never exposes cost keys at any level.
+  put(0, 'plain', [priced('plain-1', 10_000, { output: 1_000 }), unpriced('plain-2', 500), priced('', 1_000, { at: null })]);
+  const plain = createUsageHistory({ directories: dirs, readRequests, includeCost: false });
+  const plainResult = await plain.read();
+  assert.deepEqual(plainResult, { ...summarizeUsage(ordered()), unread: 0 });
+  const hasCostKey = value => {
+    if (Array.isArray(value)) return value.some(hasCostKey);
+    if (value && typeof value === 'object') {
+      return Object.keys(value).includes('cost') || Object.values(value).some(hasCostKey);
+    }
+    return false;
+  };
+  assert.equal(hasCostKey(plainResult), false);
 });
