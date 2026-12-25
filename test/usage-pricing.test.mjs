@@ -36,7 +36,7 @@ test('normalizes display names and slugs and resolves intro vs standard rates', 
   assert.equal(resolveModelPricing('gemini-3.8-flash-tiered', afterJan).input, 1.5);
 
   // Renamed Gemini element models (without the "4" prefix) stay 1-to-1 synced with Gemini 4 pricing
-  for (const element of ['Hydrogen', 'Neon', 'Argon', 'Carbon']) {
+  for (const element of ['Hydrogen', 'Helium', 'Neon', 'Argon', 'Carbon']) {
     assert.deepEqual(
       resolveModelPricing(`Gemini ${element} (High)`, beforeDec),
       resolveModelPricing(`Gemini 4 ${element} (High)`, beforeDec),
@@ -50,6 +50,12 @@ test('normalizes display names and slugs and resolves intro vs standard rates', 
       resolveModelPricing(`models/gemini-4-${element.toLowerCase()}-tiered`, afterDec),
     );
   }
+
+  const helium = resolveModelPricing('Gemini Helium (High)');
+  assert.equal(helium.id, 'gemini-4-helium');
+  assert.equal(helium.input, 1.5);
+  assert.equal(helium.cacheRead, 0.075);
+  assert.equal(helium.output, 7.5);
 
   // Unknown model returns null without guessing
   assert.equal(resolveModelPricing('unknown-custom-model'), null);

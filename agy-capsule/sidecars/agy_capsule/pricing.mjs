@@ -8,6 +8,11 @@ export const MODEL_PRICING = [
     input: 1.5, cacheRead: 0.075, cacheWrite: 1.5, output: 7.5,
   },
   {
+    id: 'gemini-4-helium',
+    match: key => key.includes('gemini-4-helium') || key.includes('gemini-helium'),
+    input: 1.5, cacheRead: 0.075, cacheWrite: 1.5, output: 7.5,
+  },
+  {
     id: 'gemini-4-neon',
     match: key => key.includes('gemini-4-neon') || key.includes('gemini-neon'),
     input: 3.0, cacheRead: 0.15, cacheWrite: 3.0, output: 15.0,

@@ -127,7 +127,7 @@ Optional sections at the bottom of the sidebar’s Statistics page, plus an opti
 
 ☑ **Hover tooltip delay**: Usage charts show themed detail cards when hovered. They appear immediately by default, or after one second if the delay is enabled.
 
-☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini / Gemini 4 (Hydrogen, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
+☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini / Gemini 4 (Hydrogen, Helium, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
 
 ## Launch panel
 

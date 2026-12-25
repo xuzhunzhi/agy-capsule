@@ -127,7 +127,7 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 
 ☑ **悬浮提示延迟**：用量图表采用与界面主题一致的悬浮详情卡片。默认立即显示，可设置为悬停 1 秒后显示。
 
-☑ **等效 API 价格**：默认关闭。开启后，在 **Token 活动** 的今日、本周、本月和累计卡片下方显示估算美元金额（`≈$X.XX`），并在 **按模型统计用量** 中增加单模型费用列与当前时段合计，悬停可查看非缓存输入、缓存读取、缓存写入和输出的四项费用明细。按公开 API 美元单价（每百万 tokens）逐请求计算，覆盖 Gemini / Gemini 4（Hydrogen / Neon / Argon / Carbon，含推广期切换）、Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite、Gemini 3.1 / 3 / 2.5 Pro（含 `>200K` 分档阶梯价）、Claude Opus / Sonnet（含 `>200K` 分档）/ Haiku 4.x 以及 GPT-5 / Codex；未收录模型显示 `—`。
+☑ **等效 API 价格**：默认关闭。开启后，在 **Token 活动** 的今日、本周、本月和累计卡片下方显示估算美元金额（`≈$X.XX`），并在 **按模型统计用量** 中增加单模型费用列与当前时段合计，悬停可查看非缓存输入、缓存读取、缓存写入和输出的四项费用明细。按公开 API 美元单价（每百万 tokens）逐请求计算，覆盖 Gemini / Gemini 4（Hydrogen / Helium / Neon / Argon / Carbon，含推广期切换）、Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite、Gemini 3.1 / 3 / 2.5 Pro（含 `>200K` 分档阶梯价）、Claude Opus / Sonnet（含 `>200K` 分档）/ Haiku 4.x 以及 GPT-5 / Codex；未收录模型显示 `—`。
 
 ## 启动面板
 
