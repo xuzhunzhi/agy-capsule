@@ -127,7 +127,7 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 
 ☑ **悬浮提示延迟**：用量图表采用与界面主题一致的悬浮详情卡片。默认立即显示，可设置为悬停 1 秒后显示。
 
-☑ **等效 API 价格**：默认关闭。开启后，在 **Token 活动** 的今日、本周、本月和累计卡片下方显示估算美元金额（`≈$X.XX`），并在 **按模型统计用量** 中增加单模型费用列与当前时段合计，悬停可查看非缓存输入、缓存读取、缓存写入和输出的四项费用明细。按公开 API 美元单价（每百万 tokens）逐请求计算，覆盖 Gemini 4（Hydrogen / Neon / Argon / Carbon，含推广期切换）、Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite、Gemini 3.1 / 3 / 2.5 Pro（含 `>200K` 分档阶梯价）、Claude Opus / Sonnet（含 `>200K` 分档）/ Haiku 4.x 以及 GPT-5 / Codex；未收录模型显示 `—`。
+☑ **等效 API 价格**：默认关闭。开启后，在 **Token 活动** 的今日、本周、本月和累计卡片下方显示估算美元金额（`≈$X.XX`），并在 **按模型统计用量** 中增加单模型费用列与当前时段合计，悬停可查看非缓存输入、缓存读取、缓存写入和输出的四项费用明细。按公开 API 美元单价（每百万 tokens）逐请求计算，覆盖 Gemini / Gemini 4（Hydrogen / Neon / Argon / Carbon，含推广期切换）、Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite、Gemini 3.1 / 3 / 2.5 Pro（含 `>200K` 分档阶梯价）、Claude Opus / Sonnet（含 `>200K` 分档）/ Haiku 4.x 以及 GPT-5 / Codex；未收录模型显示 `—`。
 
 ## 启动面板
 
@@ -160,6 +160,8 @@ https://github.com/user-attachments/assets/9f5bf1c6-1284-4e17-a380-defdee83f60c
 </p>
 
 ## 聊天窗口
+
+☐ **底栏 Git 分支**（桌面 App，默认关闭）。在 **设置 → 聊天窗口 → 底栏 Git 分支** 开启。分屏时，每个对话显示自己工作目录的当前分支，游离 HEAD 显示短提交哈希。悬停查看完整分支名、目录和 Worktree 标记。点击胶囊固定面板，再点击分支名或路径即可复制。如果目录不在 Git 仓库内，或对话关联了多个工作区，胶囊会自动隐藏。
 
 ☑ **右侧对话时间轴**：在对话右边缘显示极简刻度线，悬停查看消息首行摘要与时间，点击快捷跳转。默认开启。
 
@@ -349,8 +351,13 @@ node --test "test/*.test.mjs"
 10. **感谢 @kj1534 ([PR #42](https://github.com/Lumidarin/agy-capsule/pull/42))**：修复用户目录或插件父目录含目录链接时的一键更新问题。
 11. **感谢 @ebrong ([PR #43](https://github.com/Lumidarin/agy-capsule/pull/43))**：为更新胶囊增加独立开关。
 12. **感谢 @legitimate-apps ([Issue #46](https://github.com/Lumidarin/agy-capsule/issues/46))**：在额度面板显示 Gemini 重置动态的建议。
+13. **感谢 @1130752682** 提供自定义字体下底栏错位的实测数据（[Issue #54](https://github.com/Lumidarin/agy-capsule/issues/54)），并定位切换对话时原生模型菜单闪现的原因，验证了修复思路（[Issue #55](https://github.com/Lumidarin/agy-capsule/issues/55)）。
+14. **感谢 @Apparux** 在 [Issue #53](https://github.com/Lumidarin/agy-capsule/issues/53) 中提出按对话显示 Git 分支和 Worktree 的建议，并提供了读取分支的思路。
+15. **感谢 @FurudeKanri** 在 [Issue #56](https://github.com/Lumidarin/agy-capsule/issues/56) 中定位了上级 dotfiles 仓库触发一键更新误报的原因并提出区分建议。
+16. **感谢 @Omewater** 在 [Issue #57](https://github.com/Lumidarin/agy-capsule/issues/57) 中完整排查了 Gemini 元素模型去 `4` 改名后的统计与额度历史拆分问题，并给出了自包含归一化思路。
+17. **感谢 @Tookiiiii ([PR #58](https://github.com/Lumidarin/agy-capsule/pull/58))**：将增强模型菜单左对齐到输入框左缘，解决切换模型、思考强度与 Orchestrator 时弹窗横向漂移的问题。
 
-> **Fork 来源**：本仓库（`xuzhunzhi/agy-capsule`）基于 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT）维护，当前对齐上游 `v1.10.1`，保留原项目核心架构、交互与授权协议，并新增「缓存保温」与「等效 API 价格」功能。
+> **Fork 来源**：本仓库（`xuzhunzhi/agy-capsule`）基于 [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT）维护，当前对齐上游 `v1.11.3`，保留原项目核心架构、交互与授权协议，并新增「缓存保温」与「等效 API 价格」功能。
 
 ### 第三方项目
 

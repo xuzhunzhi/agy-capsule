@@ -35,6 +35,22 @@ test('normalizes display names and slugs and resolves intro vs standard rates', 
   assert.equal(resolveModelPricing('gemini-3.8-flash-tiered', beforeJan).input, 0.75);
   assert.equal(resolveModelPricing('gemini-3.8-flash-tiered', afterJan).input, 1.5);
 
+  // Renamed Gemini element models (without the "4" prefix) stay 1-to-1 synced with Gemini 4 pricing
+  for (const element of ['Hydrogen', 'Neon', 'Argon', 'Carbon']) {
+    assert.deepEqual(
+      resolveModelPricing(`Gemini ${element} (High)`, beforeDec),
+      resolveModelPricing(`Gemini 4 ${element} (High)`, beforeDec),
+    );
+    assert.deepEqual(
+      resolveModelPricing(`Gemini ${element} (High)`, afterDec),
+      resolveModelPricing(`Gemini 4 ${element} (High)`, afterDec),
+    );
+    assert.deepEqual(
+      resolveModelPricing(`models/gemini-${element.toLowerCase()}-tiered`, afterDec),
+      resolveModelPricing(`models/gemini-4-${element.toLowerCase()}-tiered`, afterDec),
+    );
+  }
+
   // Unknown model returns null without guessing
   assert.equal(resolveModelPricing('unknown-custom-model'), null);
 });

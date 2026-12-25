@@ -4,24 +4,24 @@ const SLUG_SUFFIX_RE = /(?:-(?:thinking|tiered|off|minimal|low|medium|high|xhigh
 export const MODEL_PRICING = [
   {
     id: 'gemini-4-hydrogen',
-    match: key => key.includes('gemini-4-hydrogen'),
+    match: key => key.includes('gemini-4-hydrogen') || key.includes('gemini-hydrogen'),
     input: 1.5, cacheRead: 0.075, cacheWrite: 1.5, output: 7.5,
   },
   {
     id: 'gemini-4-neon',
-    match: key => key.includes('gemini-4-neon'),
+    match: key => key.includes('gemini-4-neon') || key.includes('gemini-neon'),
     input: 3.0, cacheRead: 0.15, cacheWrite: 3.0, output: 15.0,
   },
   {
     id: 'gemini-4-argon',
-    match: key => key.includes('gemini-4-argon'),
+    match: key => key.includes('gemini-4-argon') || key.includes('gemini-argon'),
     introUntil: Date.UTC(2026, 10, 30, 23, 59, 59, 999),
     intro: { input: 2.0, cacheRead: 0.1, cacheWrite: 2.0, output: 10.0 },
     input: 4.0, cacheRead: 0.2, cacheWrite: 4.0, output: 20.0,
   },
   {
     id: 'gemini-4-carbon',
-    match: key => key.includes('gemini-4-carbon'),
+    match: key => key.includes('gemini-4-carbon') || key.includes('gemini-carbon'),
     introUntil: Date.UTC(2026, 10, 30, 23, 59, 59, 999),
     intro: { input: 2.0, cacheRead: 0.1, cacheWrite: 2.0, output: 10.0 },
     input: 4.0, cacheRead: 0.2, cacheWrite: 4.0, output: 20.0,

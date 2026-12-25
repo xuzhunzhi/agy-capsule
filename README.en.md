@@ -127,7 +127,7 @@ Optional sections at the bottom of the sidebar’s Statistics page, plus an opti
 
 ☑ **Hover tooltip delay**: Usage charts show themed detail cards when hovered. They appear immediately by default, or after one second if the delay is enabled.
 
-☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini 4 (Hydrogen, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
+☑ **Equivalent API cost**: Off by default. When enabled, renders estimated USD amounts (`≈$X.XX`) below the Today, Week, Month, and All-time tiles in **Token activity**, and adds a per-model cost column plus period total in **Usage by model**. Hover tooltips display the four-part USD split (uncached input, cache read, cache write, and output). Computed per request from public USD/1M token list prices covering Gemini / Gemini 4 (Hydrogen, Neon, Argon, and Carbon, including intro-to-standard date cutoffs), Gemini 3.8 / 3.6 / 3.5 / 2.5 Flash & Flash-Lite, Gemini 3.1 / 3 / 2.5 Pro (`>200K` long-context tiers), Claude Opus / Sonnet (`>200K` tiers) / Haiku 4.x, and GPT-5 / Codex; unknown models display `—`.
 
 ## Launch panel
 
@@ -160,6 +160,8 @@ Experimental, desktop App only; the IDE edition does not support them. Off by de
 </p>
 
 ## Chat window
+
+☐ **Git branch in footer** (desktop app, off by default). Enable it under **Settings → Chat window → Git branch in footer**. Each split pane shows the current branch of its chat’s folder, or a short commit hash for a detached HEAD. Hover to see the full branch name, folder path and whether the checkout is a linked worktree. Click the capsule to pin the panel, then click the branch name or path to copy it. The capsule stays hidden outside Git repositories and in chats with multiple workspaces.
 
 ☑ **Conversation timeline**: Minimal ticks on the right edge of the chat; hover to preview the first line and timestamp, click to jump. On by default.
 
@@ -340,8 +342,13 @@ Issues and pull requests are welcome. See the [contribution guide](./CONTRIBUTIN
 10. **Thanks to @kj1534 ([PR #42](https://github.com/Lumidarin/agy-capsule/pull/42))**: Fixing one-click updates when the home or plugin parent directory contains a directory link.
 11. **Thanks to @ebrong ([PR #43](https://github.com/Lumidarin/agy-capsule/pull/43))**: Adding an independent update capsule switch.
 12. **Thanks to @legitimate-apps ([Issue #46](https://github.com/Lumidarin/agy-capsule/issues/46))**: Suggesting Gemini reset updates in the quota panel.
+13. **Thanks to @1130752682** for measuring footer misalignment with custom fonts ([Issue #54](https://github.com/Lumidarin/agy-capsule/issues/54)) and tracking down and testing a fix for the native model picker flashing when switching chats ([Issue #55](https://github.com/Lumidarin/agy-capsule/issues/55)).
+14. **Thanks to @Apparux** for suggesting a per-chat Git branch and worktree capsule and explaining how to read the branch in [Issue #53](https://github.com/Lumidarin/agy-capsule/issues/53).
+15. **Thanks to @FurudeKanri** for pinpointing why ancestor dotfiles Git repositories triggered false-positive one-click update blocks and suggesting how to distinguish them in [Issue #56](https://github.com/Lumidarin/agy-capsule/issues/56).
+16. **Thanks to @Omewater** for tracing the split across usage statistics and quota history after Gemini dropped the `4` prefix and outlining a self-contained normalization approach in [Issue #57](https://github.com/Lumidarin/agy-capsule/issues/57).
+17. **Thanks to @Tookiiiii ([PR #58](https://github.com/Lumidarin/agy-capsule/pull/58))**: Anchoring the enhanced model menu flush to the composer's left edge so it stays stable while switching models, effort tiers, or Orchestrator.
 
-> **Fork source**: This repository (`xuzhunzhi/agy-capsule`) is based on [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) (MIT). It currently aligns with upstream `v1.10.1`, keeping the original architecture, UX, and license while adding Cache keep-warm and Equivalent API cost estimation.
+> **Fork source**: This repository (`xuzhunzhi/agy-capsule`) is based on [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule) (MIT). It currently aligns with upstream `v1.11.3`, keeping the original architecture, UX, and license while adding Cache keep-warm and Equivalent API cost estimation.
 
 ### Third-party projects
 

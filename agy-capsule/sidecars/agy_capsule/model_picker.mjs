@@ -4,6 +4,17 @@ import { readAgentState, renderAgentEntry } from './agent_entry.mjs';
 
 // The desktop host owns the options and the selection. Re-read both from the
 // current button before writing; a retained composer may belong to another chat.
+export function resolveModelPanelLeft(buttonRect, composerRect, panelWidth, viewportWidth, margin = 6) {
+  const maxLeft = Math.max(margin, viewportWidth - panelWidth - margin);
+  const canSnapToComposer = Boolean(
+    composerRect && composerRect.width > 0
+    && buttonRect.left >= composerRect.left - 2
+    && buttonRect.left - composerRect.left < panelWidth,
+  );
+  const preferredLeft = canSnapToComposer ? composerRect.left : buttonRect.left;
+  return Math.round(Math.max(margin, Math.min(preferredLeft, maxLeft)));
+}
+
 export function resolveInheritedLabel(groupItems, selectedLabel) {
   if (!Array.isArray(groupItems) || !groupItems.length) return null;
   if (groupItems.some(item => item.label === selectedLabel)) return selectedLabel;
@@ -236,7 +247,7 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
     return next;
   };
   const state = trigger && read();
-  if (previous && (!state || previous.trigger !== trigger || previous.id !== state.conversationId)) {
+  if (previous && (!state || previous.trigger !== trigger)) {
     previous.dispose();
   }
   if (!state) return;
@@ -671,7 +682,7 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
     sync() {
       if (root._modelPicker !== picker) return;
       const next = isCurrent() ? read() : null;
-      if (next && next.conversationId === picker.id) picker.refresh(next, currentCaption, currentUnconfirmed);
+      if (next) picker.refresh(next, currentCaption, currentUnconfirmed);
       else picker.dispose();
     },
     dispose() {
@@ -689,6 +700,18 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
       delete root._modelPicker;
     },
     refresh(next, caption, unconfirmed) {
+      if (next.conversationId !== picker.id) {
+        // The host reused the composer. Keep the button, but discard choices
+        // and menu callbacks belonging to the previous conversation.
+        clearTimeout(expiry);
+        clearHoverTimers();
+        close();
+        pending = queuedEffort = null;
+        rememberedEffort.clear();
+        status.textContent = '';
+        signature = undefined;
+        picker.id = next.conversationId;
+      }
       currentCaption = caption || currentCaption;
       currentUnconfirmed = unconfirmed || currentUnconfirmed;
       currentSelected = next.selected;
@@ -712,7 +735,9 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
         if (!currentEffortCaption) close();
         const queued = queuedEffort;
         queuedEffort = null;
-        if (queued && queued !== next.selected) queueMicrotask(() => void commitSelection(queued, 'effort'));
+        if (queued && queued !== next.selected) queueMicrotask(() => {
+          if (root._modelPicker === picker && picker.id === next.conversationId) void commitSelection(queued, 'effort');
+        });
       }
       const agentKey = next.agents ? [next.agents.items.map(item => [item.name, item.description]), next.agents.selected, currentCaption] : null;
       const key = JSON.stringify([next.items || next.labels, next.selected, next.orchestrator, pending, currentHidden, currentHideTags, currentHideDefaultEffort, currentShowModelDots, currentEffortCaption, currentEffortOptions?.title, agentKey]);
@@ -958,7 +983,7 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
     }
     const current = read();
     if (!current || current.conversationId !== picker.id) {
-      picker.dispose();
+      picker.sync();
       return;
     }
     if (source === 'switch') {
@@ -980,25 +1005,17 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
     status.textContent = '';
     picker.refresh(current, currentCaption, currentUnconfirmed);
     const fail = () => {
-      if (root._modelPicker !== picker || pending !== label) return;
+      if (root._modelPicker !== picker || picker.id !== current.conversationId || pending !== label) return;
       pending = null;
       queuedEffort = null;
       status.textContent = currentUnconfirmed;
-      const next = read();
-      if (next && next.conversationId === picker.id) picker.refresh(next, currentCaption, currentUnconfirmed);
-      else picker.dispose();
+      picker.sync();
     };
     expiry = setTimeout(fail, 3000);
-    const check = () => {
-      if (root._modelPicker !== picker) return;
-      const next = read();
-      if (isCurrent() && next?.conversationId === picker.id) picker.refresh(next, currentCaption, currentUnconfirmed);
-      else picker.dispose();
-    };
     try {
       await current.choose(label);
-      check();
-      if (pending === label) requestAnimationFrame(check);
+      picker.sync();
+      if (pending === label) requestAnimationFrame(picker.sync);
     } catch { fail(); }
   };
 
@@ -1009,8 +1026,9 @@ export function syncModelPicker(root, footer, prefsOrEnabled, labels, findFooter
     if (measured > 0) lastPanelWidth = measured;
     const maxWidth = Math.max(0, innerWidth - 12);
     const panelWidth = Math.min(measured || lastPanelWidth || (panel.dataset.effortMode === 'true' ? 228 : 200), maxWidth);
-    const centeredLeft = rect.left + (rect.width - panelWidth) / 2;
-    panel.style.left = Math.round(Math.max(6, Math.min(centeredLeft, innerWidth - panelWidth - 6))) + 'px';
+    const anchorBox = footer.closest?.('[data-testid="agent-input-box"]') || footer.closest?.('.agy-composer-footer');
+    const composerRect = anchorBox?.getBoundingClientRect?.() || null;
+    panel.style.left = resolveModelPanelLeft(rect, composerRect, panelWidth, innerWidth) + 'px';
     panel.style.bottom = Math.round(Math.max(6, innerHeight - rect.top + 6)) + 'px';
     panel.style.maxHeight = Math.round(Math.max(48, rect.top - 12)) + 'px';
   }
